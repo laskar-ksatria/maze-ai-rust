@@ -1,0 +1,233 @@
+//! Configuration, read once at start from the environment (`.env` in
+//! development). An invalid value stops the process with a clear message.
+
+use std::env;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::time::Duration;
+
+use axum::http::HeaderValue;
+
+use crate::maze::Level;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LlmMode {
+    Http,
+    Mock,
+}
+
+impl LlmMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LlmMode::Http => "http",
+            LlmMode::Mock => "mock",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuardMode {
+    Off,
+    Refuse,
+    Override,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub mongodb_uri: String,
+    pub mongodb_db_name: String,
+    /// Required on every `/api/*` request (`X-API-Key`, `Authorization: Bearer`,
+    /// or `?api_key=` for SSE, since `EventSource` cannot send headers).
+    pub api_key: String,
+    pub bind_addr: SocketAddr,
+    pub cors_origins: Vec<HeaderValue>,
+    pub llm_mode: LlmMode,
+    pub llm_base_url: String,
+    pub llm_model: String,
+    /// llama-server's `LLAMA_API_KEY`, if it has one (sent as `Authorization: Bearer`).
+    pub llm_api_key: Option<String>,
+    pub llm_timeout: Duration,
+    pub llm_max_tokens: u32,
+    pub llm_max_concurrency: usize,
+    pub mock_delay: Duration,
+    pub mock_error_rate: f64,
+    pub maze_level: Level,
+    pub maze_guard: GuardMode,
+    pub prompt_dir: PathBuf,
+    pub max_active_games: usize,
+    pub max_active_per_session: usize,
+    pub create_rate_per_min: usize,
+    pub visit_rate_per_min: usize,
+    pub store_events: bool,
+    pub store_llm_calls: bool,
+    pub data_ttl_days: u32,
+    /// Salt for hashing IP addresses (they are never stored raw).
+    pub ip_hash_salt: String,
+    /// Offset from UTC used to cut days in the visit statistics (WIB = 7).
+    pub visit_utc_offset_hours: i32,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Config, String> {
+        let api_key = required("API_KEY")?;
+        if api_key.len() < 32 {
+            return Err("API_KEY must be at least 32 characters".into());
+        }
+        let cors_origins = parse_origins(&opt("CORS_ORIGINS", "https://maze-ai-web-dun.vercel.app"))?;
+
+        let mock_error_rate: f64 = parse("MOCK_ERROR_RATE", "0")?;
+        if !(0.0..=1.0).contains(&mock_error_rate) {
+            return Err("MOCK_ERROR_RATE must be between 0 and 1".into());
+        }
+        let llm_max_concurrency: usize = parse("LLM_MAX_CONCURRENCY", "2")?;
+        if llm_max_concurrency == 0 {
+            return Err("LLM_MAX_CONCURRENCY must be at least 1".into());
+        }
+        let visit_utc_offset_hours: i32 = parse("VISIT_UTC_OFFSET_HOURS", "7")?;
+        if !(-12..=14).contains(&visit_utc_offset_hours) {
+            return Err("VISIT_UTC_OFFSET_HOURS must be between -12 and 14".into());
+        }
+
+        Ok(Config {
+            mongodb_uri: required("MONGODB_URI")?,
+            mongodb_db_name: required("MONGODB_DB_NAME")?,
+            api_key,
+            bind_addr: parse("BIND_ADDR", "127.0.0.1:8080")?,
+            cors_origins,
+            llm_mode: match opt("LLM_MODE", "http").as_str() {
+                "http" => LlmMode::Http,
+                "mock" => LlmMode::Mock,
+                other => return Err(format!("LLM_MODE must be http or mock, got {other:?}")),
+            },
+            llm_base_url: opt("LLM_BASE_URL", "http://127.0.0.1:4010/v1").trim_end_matches('/').to_string(),
+            llm_model: opt("LLM_MODEL", "maze-qwen3.5-0.8b"),
+            llm_api_key: Some(opt("LLM_API_KEY", "")).filter(|k| !k.is_empty()),
+            llm_timeout: Duration::from_millis(parse("LLM_TIMEOUT_MS", "30000")?),
+            llm_max_tokens: parse("LLM_MAX_TOKENS", "128")?,
+            llm_max_concurrency,
+            mock_delay: Duration::from_millis(parse("MOCK_DELAY_MS", "400")?),
+            mock_error_rate,
+            maze_level: {
+                let v = opt("MAZE_LEVEL", "forest");
+                Level::parse(&v).ok_or(format!("MAZE_LEVEL must be forest or cave, got {v:?}"))?
+            },
+            maze_guard: match opt("MAZE_GUARD", "refuse").as_str() {
+                "off" => GuardMode::Off,
+                "refuse" => GuardMode::Refuse,
+                "override" => GuardMode::Override,
+                other => return Err(format!("MAZE_GUARD must be off, refuse or override, got {other:?}")),
+            },
+            prompt_dir: PathBuf::from(opt("MAZE_PROMPT_DIR", "./prompts")),
+            max_active_games: parse("MAX_ACTIVE_GAMES", "20")?,
+            max_active_per_session: parse("MAX_ACTIVE_PER_SESSION", "1")?,
+            create_rate_per_min: parse("CREATE_RATE_PER_MIN", "10")?,
+            visit_rate_per_min: parse("VISIT_RATE_PER_MIN", "30")?,
+            store_events: parse_bool("STORE_EVENTS", true)?,
+            store_llm_calls: parse_bool("STORE_LLM_CALLS", true)?,
+            data_ttl_days: parse("DATA_TTL_DAYS", "14")?,
+            ip_hash_salt: opt("IP_HASH_SALT", ""),
+            visit_utc_offset_hours,
+        })
+    }
+
+    /// Defaults for tests: mock model without delay, no database.
+    pub fn for_tests() -> Config {
+        Config {
+            mongodb_uri: String::new(),
+            mongodb_db_name: String::new(),
+            api_key: "test-api-key-0123456789abcdef0123456789".into(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            cors_origins: vec![HeaderValue::from_static("http://localhost:3000")],
+            llm_mode: LlmMode::Mock,
+            llm_base_url: "http://127.0.0.1:4010/v1".into(),
+            llm_model: "maze-qwen3.5-0.8b".into(),
+            llm_api_key: None,
+            llm_timeout: Duration::from_secs(30),
+            llm_max_tokens: 128,
+            llm_max_concurrency: 2,
+            mock_delay: Duration::ZERO,
+            mock_error_rate: 0.0,
+            maze_level: Level::Forest,
+            maze_guard: GuardMode::Refuse,
+            prompt_dir: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/prompts")),
+            max_active_games: 20,
+            max_active_per_session: 1,
+            create_rate_per_min: 1000,
+            visit_rate_per_min: 1000,
+            store_events: true,
+            store_llm_calls: true,
+            data_ttl_days: 14,
+            ip_hash_salt: "test".into(),
+            visit_utc_offset_hours: 7,
+        }
+    }
+}
+
+/// `CORS_ORIGINS`: several origins separated by commas, e.g.
+/// `http://localhost:3111,http://127.0.0.1:3111,https://maze-ai-web-dun.vercel.app`.
+/// Spaces and a trailing `/` are ignored (a browser's `Origin` never has one).
+pub fn parse_origins(raw: &str) -> Result<Vec<HeaderValue>, String> {
+    let mut origins = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let origin = item.trim_end_matches('/');
+        let host = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://"));
+        if host.is_none_or(|h| h.is_empty() || h.contains('/')) {
+            return Err(format!(
+                "CORS_ORIGINS: {item:?} is not an origin (expected scheme://host[:port], e.g. http://localhost:3111)"
+            ));
+        }
+        let value = HeaderValue::from_str(origin).map_err(|_| format!("CORS_ORIGINS: invalid origin {item:?}"))?;
+        if !origins.contains(&value) {
+            origins.push(value);
+        }
+    }
+    if origins.is_empty() {
+        return Err("CORS_ORIGINS must list at least one origin".into());
+    }
+    Ok(origins)
+}
+
+fn required(key: &str) -> Result<String, String> {
+    match env::var(key) {
+        Ok(v) if !v.trim().is_empty() => Ok(v.trim().to_string()),
+        _ => Err(format!("{key} is required")),
+    }
+}
+
+fn opt(key: &str, default: &str) -> String {
+    env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+fn parse<T: FromStr>(key: &str, default: &str) -> Result<T, String> {
+    let v = opt(key, default);
+    v.parse().map_err(|_| format!("{key}: invalid value {v:?}"))
+}
+
+fn parse_bool(key: &str, default: bool) -> Result<bool, String> {
+    match opt(key, if default { "true" } else { "false" }).to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" => Ok(false),
+        v => Err(format!("{key} must be true or false, got {v:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_origins;
+
+    #[test]
+    fn several_origins() {
+        let o = parse_origins(" http://localhost:3111/ , http://127.0.0.1:3111,https://maze-ai-web-dun.vercel.app,,")
+            .unwrap();
+        let o: Vec<&str> = o.iter().map(|v| v.to_str().unwrap()).collect();
+        assert_eq!(o, ["http://localhost:3111", "http://127.0.0.1:3111", "https://maze-ai-web-dun.vercel.app"]);
+    }
+
+    #[test]
+    fn rejects_non_origins() {
+        assert!(parse_origins("localhost:3111").is_err());
+        assert!(parse_origins("http://localhost:3111/app").is_err());
+        assert!(parse_origins(" , ").is_err());
+    }
+}

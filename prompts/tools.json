@@ -1,0 +1,50 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "move_up",
+      "description": "Move up (y - 1) and follow the corridor until the next junction, dead end or the exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "move_down",
+      "description": "Move down (y + 1) and follow the corridor until the next junction, dead end or the exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "move_left",
+      "description": "Move left (x - 1) and follow the corridor until the next junction, dead end or the exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "move_right",
+      "description": "Move right (x + 1) and follow the corridor until the next junction, dead end or the exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  }
+]

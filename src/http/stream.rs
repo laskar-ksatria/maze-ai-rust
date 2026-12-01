@@ -1,0 +1,144 @@
+//! `GET /api/games/{id}/stream`: live events over SSE.
+//!
+//! - First event on every connection: `snapshot` (no `id`, so it does not
+//!   move the browser's `Last-Event-ID`). Its `seq` is the last event it reflects.
+//! - With `Last-Event-ID` (header, or `?last_event_id=` for a new
+//!   `EventSource`), the buffered events after that id follow; without it,
+//!   only new events. `last_event_id=0` replays the whole game.
+//! - The stream closes after `end`. Games no longer in memory are replayed
+//!   from Mongo (`STORE_EVENTS=true`), otherwise `snapshot` + `end` only.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Path, RawQuery, State};
+use axum::http::{HeaderMap, HeaderValue, header};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use futures_util::stream::{self, Stream, StreamExt};
+use serde_json::{Value, json};
+
+use super::games::parse_game_id;
+use super::query_param;
+use crate::engine::events::GameEvent;
+use crate::engine::registry::{GameHandle, WatchGuard, snapshot_from_doc};
+use crate::error::ApiError;
+use crate::state::AppState;
+
+const PING_EVERY: Duration = Duration::from_secs(15);
+
+type SseItem = Result<Event, Infallible>;
+
+pub async fn stream(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let id = parse_game_id(&id)?;
+    let last_id: Option<u64> = headers
+        .get("last-event-id")
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| query_param(query.as_deref(), "last_event_id"))
+        .and_then(|v| v.trim().parse().ok());
+
+    let body: std::pin::Pin<Box<dyn Stream<Item = SseItem> + Send>> = match app.registry.get(&id) {
+        Some(handle) => Box::pin(live(handle, last_id)),
+        None => {
+            let events = replay(&app, &id.to_string(), last_id).await?;
+            Box::pin(stream::iter(events.into_iter().map(Ok)))
+        }
+    };
+
+    let mut res = Sse::new(body).keep_alive(KeepAlive::new().interval(PING_EVERY).text("ping")).into_response();
+    let h = res.headers_mut();
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    // Tells nginx not to buffer this response.
+    h.insert("x-accel-buffering", HeaderValue::from_static("no"));
+    Ok(res)
+}
+
+fn snapshot_event(snapshot: &Value) -> Event {
+    Event::default().event("snapshot").data(snapshot.to_string())
+}
+
+fn to_sse(e: &GameEvent) -> Event {
+    Event::default().id(e.seq.to_string()).event(e.kind).data(&e.json)
+}
+
+struct Live {
+    handle: Arc<GameHandle>,
+    cursor: u64,
+    pending: VecDeque<Arc<GameEvent>>,
+    _watch: WatchGuard,
+}
+
+fn live(handle: Arc<GameHandle>, last_id: Option<u64>) -> impl Stream<Item = SseItem> + Send {
+    let watch = handle.watch();
+    let snapshot = handle.snapshot();
+    let cursor = last_id.unwrap_or_else(|| snapshot["seq"].as_u64().unwrap_or(0));
+    let first = stream::once(async move { Ok(snapshot_event(&snapshot)) });
+
+    let state = Live { handle, cursor, pending: VecDeque::new(), _watch: watch };
+    let rest = stream::unfold(state, |mut st| async move {
+        loop {
+            if let Some(e) = st.pending.pop_front() {
+                let event = to_sse(&e);
+                return Some((Ok(event), st));
+            }
+            let handle = st.handle.clone();
+            let notified = handle.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let (batch, closed) = handle.events_after(st.cursor);
+            if let Some(last) = batch.last() {
+                st.cursor = last.seq;
+                st.pending.extend(batch);
+                continue;
+            }
+            if closed {
+                return None;
+            }
+            notified.await;
+        }
+    });
+    first.chain(rest)
+}
+
+/// A game that already left memory, served from Mongo.
+async fn replay(app: &AppState, id: &str, last_id: Option<u64>) -> Result<Vec<Event>, ApiError> {
+    let unavailable = |e: mongodb::error::Error| {
+        tracing::warn!(error = %crate::store::mongo::short(&e), "replay from mongo failed");
+        ApiError::store_unavailable()
+    };
+    let doc = app.store.find_game(id).await.map_err(unavailable)?.ok_or_else(ApiError::game_not_found)?;
+    let snapshot = snapshot_from_doc(&doc);
+
+    let mut events: Vec<Event> = Vec::new();
+    if app.config.store_events {
+        let after = last_id.unwrap_or(0) as i64;
+        for e in app.store.load_events(id, after).await.map_err(unavailable)? {
+            let data = e.data.into_relaxed_extjson();
+            events.push(Event::default().id(e.seq.to_string()).event(e.kind).data(data.to_string()));
+        }
+    }
+    if events.is_empty() && last_id.is_none_or(|l| (l as i64) < doc.last_seq) {
+        let end = json!({
+            "reason": doc.reason,
+            "stats": snapshot["stats"],
+            "duration_ms": match (doc.started_at, doc.ended_at) {
+                (Some(s), Some(e)) => (e.timestamp_millis() - s.timestamp_millis()).max(0),
+                _ => 0,
+            },
+        });
+        let mut event = Event::default().event("end").data(end.to_string());
+        if doc.last_seq > 0 {
+            event = event.id(doc.last_seq.to_string());
+        }
+        events.push(event);
+    }
+    events.insert(0, snapshot_event(&snapshot));
+    Ok(events)
+}

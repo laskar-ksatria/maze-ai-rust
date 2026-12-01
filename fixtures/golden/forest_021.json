@@ -1,0 +1,485 @@
+{
+ "map": {
+  "level": "forest",
+  "width": 21,
+  "height": 15,
+  "start": {
+   "x": 19,
+   "y": 1
+  },
+  "exit": {
+   "x": 7,
+   "y": 11
+  },
+  "shortest_path": 46,
+  "dead_ends": 7,
+  "grid": [
+   [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    0,
+    1,
+    1,
+    1,
+    0,
+    1
+   ],
+   [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ]
+  ]
+ },
+ "rounds": [
+  {
+   "user": "The maze is 21x15. You start at (19,1). Around you: up wall, down open (new), left wall, right wall. Find the exit. Go!",
+   "turns": [
+    {
+     "assistant": {
+      "role": "assistant",
+      "content": "There is a new path down, let's go.",
+      "tool_calls": [
+       {
+        "type": "function",
+        "function": {
+         "name": "move_down",
+         "arguments": {}
+        }
+       }
+      ]
+     },
+     "tool": {
+      "role": "tool",
+      "name": "move_down",
+      "content": "{\"result\": \"moved\", \"message\": \"Followed the corridor 16 cell(s) to (15,13). Around you: up explored (nothing left), down wall, left open (new), right open (new).\"}"
+     },
+     "result": "moved"
+    },
+    {
+     "assistant": {
+      "role": "assistant",
+      "content": "Several new paths; I pick left.",
+      "tool_calls": [
+       {
+        "type": "function",
+        "function": {
+         "name": "move_left",
+         "arguments": {}
+        }
+       }
+      ]
+     },
+     "tool": {
+      "role": "tool",
+      "name": "move_left",
+      "content": "{\"result\": \"moved\", \"message\": \"Followed the corridor 14 cell(s) to (9,13). Around you: up open (visited), down wall, left open (new), right open (new).\"}"
+     },
+     "result": "moved"
+    },
+    {
+     "assistant": {
+      "role": "assistant",
+      "content": "Several new paths; I pick left.",
+      "tool_calls": [
+       {
+        "type": "function",
+        "function": {
+         "name": "move_left",
+         "arguments": {}
+        }
+       }
+      ]
+     },
+     "tool": {
+      "role": "tool",
+      "name": "move_left",
+      "content": "{\"result\": \"moved\", \"message\": \"Followed the corridor 12 cell(s) to (7,7). Around you: up open (new), down open (new), left open (visited), right wall.\"}"
+     },
+     "result": "moved"
+    },
+    {
+     "assistant": {
+      "role": "assistant",
+      "content": "Several new paths; I pick down.",
+      "tool_calls": [
+       {
+        "type": "function",
+        "function": {
+         "name": "move_down",
+         "arguments": {}
+        }
+       }
+      ]
+     },
+     "tool": {
+      "role": "tool",
+      "name": "move_down",
+      "content": "{\"result\": \"moved\", \"message\": \"Followed the corridor 3 cell(s) to (7,10). Around you: up open (visited), down EXIT, left wall, right wall. The exit is at (7,11). Next: call move_down.\"}"
+     },
+     "result": "moved"
+    },
+    {
+     "assistant": {
+      "role": "assistant",
+      "content": "The exit is right there, going down!",
+      "tool_calls": [
+       {
+        "type": "function",
+        "function": {
+         "name": "move_down",
+         "arguments": {}
+        }
+       }
+      ]
+     },
+     "tool": {
+      "role": "tool",
+      "name": "move_down",
+      "content": "{\"result\": \"exit\", \"message\": \"You ESCAPED at (7,11)!\"}"
+     },
+     "result": "exit"
+    }
+   ]
+  }
+ ],
+ "stats": {
+  "steps": 46,
+  "wall_hits": 0,
+  "mapped_pct": 36,
+  "game_ms": 13800,
+  "shortest_path": 46
+ },
+ "escaped": true,
+ "model_calls": 5
+}

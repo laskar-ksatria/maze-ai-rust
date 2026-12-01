@@ -1,0 +1,359 @@
+//! Full games over HTTP + SSE with `MockLlm`.
+
+mod common;
+
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use common::{SseEvent, start};
+use pixel_maze_backend::config::{Config, GuardMode};
+use pixel_maze_backend::store::WriteOp;
+use serde_json::Value;
+use uuid::Uuid;
+
+/// Ids of numbered events must run 1, 2, 3, ... without gaps or repeats.
+fn assert_contiguous(events: &[SseEvent], from: u64) {
+    let ids: Vec<u64> = events.iter().filter_map(|e| e.id).collect();
+    let expected: Vec<u64> = (from..from + ids.len() as u64).collect();
+    assert_eq!(ids, expected, "event ids must be contiguous");
+}
+
+fn kinds(events: &[SseEvent]) -> Vec<&str> {
+    events.iter().map(|e| e.event.as_str()).collect()
+}
+
+#[tokio::test]
+async fn full_game_reaches_the_exit_and_is_stored() {
+    let mut srv = start(Config::for_tests()).await;
+    let session = Uuid::new_v4();
+    let snap = srv.create(session).await;
+    assert_eq!(snap["status"], "ready");
+    assert_eq!(snap["level"], "forest");
+    assert_eq!((snap["width"].as_u64(), snap["height"].as_u64()), (Some(21), Some(15)));
+    assert_eq!(snap["stats"]["steps"], 0);
+    assert!(snap["reason"].is_null());
+    let id = snap["game_id"].as_str().unwrap().to_string();
+
+    let mut sse = srv.stream(&id, None).await;
+    let first = sse.next().await.unwrap();
+    assert_eq!(first.event, "snapshot");
+    assert_eq!(first.id, None, "snapshot carries no id");
+    srv.start_game(session, &id).await;
+
+    let events = sse.collect().await;
+    assert_contiguous(&events, 1);
+    let k = kinds(&events);
+    assert_eq!(k[0], "start");
+    assert_eq!(events[0].data["round"], 1);
+    assert_eq!(*k.last().unwrap(), "end", "stream closes right after end");
+    let end = &events.last().unwrap().data;
+    assert_eq!(end["reason"], "exit");
+    assert!(end["stats"]["steps"].as_u64().unwrap() >= snap["shortest_path"].as_u64().unwrap());
+
+    // Every decision: thinking -> (thought) -> step/bump... -> move.
+    let mut last_thinking = 0;
+    let mut t_ms = 0;
+    for e in &events {
+        match e.event.as_str() {
+            "thinking" => last_thinking = e.data["call"].as_u64().unwrap(),
+            "thought" | "move" => assert_eq!(e.data["call"].as_u64().unwrap(), last_thinking),
+            "step" => {
+                let t = e.data["t_ms"].as_u64().unwrap();
+                assert!(t > t_ms, "t_ms grows");
+                t_ms = t;
+                for cell in e.data["revealed"].as_array().unwrap() {
+                    let v = cell[2].as_i64().unwrap();
+                    assert!(v == 0 || v == 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    let moves: Vec<&SseEvent> = events.iter().filter(|e| e.event == "move").collect();
+    assert!(!moves.is_empty());
+    assert_eq!(moves.last().unwrap().data["result"], "exit");
+    assert_eq!(end["stats"]["game_ms"].as_u64().unwrap(), t_ms, "game_ms = time of the last step (no bumps)");
+
+    // The snapshot now says ended/exit.
+    let res = srv.get(&format!("/api/games/{id}"), session).send().await.unwrap();
+    let snap: Value = res.json().await.unwrap();
+    assert_eq!(snap["status"], "ended");
+    assert_eq!(snap["reason"], "exit");
+    assert_eq!(snap["pos"], snap["exit"]);
+
+    // History lists it.
+    let list: Value = srv.get("/api/games?limit=5", session).send().await.unwrap().json().await.unwrap();
+    assert_eq!(list["games"][0]["game_id"], id.as_str());
+    assert_eq!(list["games"][0]["reason"], "exit");
+
+    // Mongo would receive the game, every event, every model call and the session.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let writes = srv.drain_writes();
+    let last_game =
+        writes.iter().filter_map(|w| if let WriteOp::Game(g) = w { Some(g) } else { None }).next_back().unwrap();
+    assert_eq!(last_game.status, "ended");
+    assert_eq!(last_game.reason.as_deref(), Some("exit"));
+    assert_eq!(last_game.llm.mode, "mock");
+    let stored_events = writes.iter().filter(|w| matches!(w, WriteOp::Event(_))).count();
+    assert_eq!(stored_events, events.len());
+    let llm_calls = writes.iter().filter(|w| matches!(w, WriteOp::LlmCall(_))).count();
+    assert_eq!(llm_calls as u64, end["stats"]["model_calls"].as_u64().unwrap());
+    assert!(writes.iter().any(|w| matches!(w, WriteOp::Session(_))));
+
+    // A stream opened after the end replays from the buffer and closes.
+    let replay = srv.stream(&id, Some(0)).await.collect().await;
+    assert_eq!(replay[0].event, "snapshot");
+    assert_eq!(replay.len(), events.len() + 1);
+}
+
+#[tokio::test]
+async fn reconnect_with_last_event_id_loses_nothing() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_delay = Duration::from_millis(10);
+    let srv = start(cfg).await;
+    let session = Uuid::new_v4();
+    let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+
+    let mut sse = srv.stream(&id, None).await;
+    assert_eq!(sse.next().await.unwrap().event, "snapshot");
+    srv.start_game(session, &id).await;
+    let mut seen = Vec::new();
+    while seen.len() < 15 {
+        seen.push(sse.next().await.unwrap());
+    }
+    drop(sse); // connection lost
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let last = seen.last().unwrap().id.unwrap();
+    let mut sse = srv.stream(&id, Some(last)).await;
+    let snap = sse.next().await.unwrap();
+    assert_eq!(snap.event, "snapshot");
+    assert!(snap.data["seq"].as_u64().unwrap() >= last);
+    seen.extend(sse.collect().await);
+
+    assert_contiguous(&seen, 1);
+    let ids: HashSet<u64> = seen.iter().filter_map(|e| e.id).collect();
+    assert_eq!(ids.len(), seen.len(), "no duplicates");
+    assert_eq!(seen.last().unwrap().event, "end");
+    assert_eq!(seen.last().unwrap().data["reason"], "exit");
+}
+
+#[tokio::test]
+async fn api_key_session_and_state_rules() {
+    let srv = start(Config::for_tests()).await;
+    let session = Uuid::new_v4();
+    let url = format!("{}/api/games", srv.base);
+
+    // API key
+    let res = srv.client.post(&url).header("x-session-id", session.to_string()).send().await.unwrap();
+    assert_eq!(res.status(), 401);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "unauthorized");
+    let res = srv.client.post(&url).header("x-api-key", "wrong").send().await.unwrap();
+    assert_eq!(res.status(), 401);
+    let res = srv.client.get(format!("{}/api/visits/stats", srv.base)).bearer_auth(srv.key()).send().await.unwrap();
+    assert_ne!(res.status(), 401, "Bearer works too");
+    // /health stays public.
+    let res = srv.client.get(format!("{}/health", srv.base)).send().await.unwrap();
+    let health: Value = res.json().await.unwrap();
+    assert_eq!(health["mode"], "mock");
+    assert_eq!(health["llm"], "up");
+
+    // Session header
+    let res = srv.client.post(&url).header("x-api-key", srv.key()).send().await.unwrap();
+    assert_eq!(res.status(), 400);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "invalid_session");
+    let res = srv.client.post(&url).header("x-api-key", srv.key()).header("x-session-id", "abc").send().await.unwrap();
+    assert_eq!(res.status(), 400);
+
+    // Level
+    let res = srv.post("/api/games", session).json(&serde_json::json!({"level": "cave"})).send().await.unwrap();
+    assert_eq!(res.status(), 400);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "invalid_level");
+    let res = srv.post("/api/games", session).body("{not json").send().await.unwrap();
+    assert_eq!(res.status(), 400);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "invalid_body");
+    let res = srv.post("/api/games", session).json(&serde_json::json!({"level": "forest"})).send().await.unwrap();
+    assert_eq!(res.status(), 201);
+    let first: Value = res.json().await.unwrap();
+
+    // Generating again replaces the unstarted map.
+    let second = srv.create(session).await;
+    let old: Value = srv
+        .get(&format!("/api/games/{}", first["game_id"].as_str().unwrap()), session)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(old["status"], "expired");
+    let id = second["game_id"].as_str().unwrap();
+
+    // Owner only, and only once.
+    let res = srv.post(&format!("/api/games/{id}/start"), Uuid::new_v4()).send().await.unwrap();
+    assert_eq!(res.status(), 403);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "not_owner");
+    srv.start_game(session, id).await;
+    let res = srv.post(&format!("/api/games/{id}/start"), session).send().await.unwrap();
+    assert_eq!(res.status(), 409);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "invalid_state");
+
+    // Unknown game
+    let res = srv.get(&format!("/api/games/{}", Uuid::new_v4()), session).send().await.unwrap();
+    assert_eq!(res.status(), 404);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "game_not_found");
+
+    // Oversized body
+    let res = srv.post("/api/games", Uuid::new_v4()).body("x".repeat(5000)).send().await.unwrap();
+    assert_eq!(res.status(), 413);
+}
+
+#[tokio::test]
+async fn one_active_game_per_session() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_delay = Duration::from_millis(50);
+    let srv = start(cfg).await;
+    let session = Uuid::new_v4();
+    let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+    let _watch = srv.stream(&id, None).await;
+    srv.start_game(session, &id).await;
+    let res = srv.post("/api/games", session).send().await.unwrap();
+    assert_eq!(res.status(), 429);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "too_many_active_games");
+}
+
+#[tokio::test]
+async fn create_rate_limit_per_ip() {
+    let mut cfg = Config::for_tests();
+    cfg.create_rate_per_min = 2;
+    let srv = start(cfg).await;
+    srv.create(Uuid::new_v4()).await;
+    srv.create(Uuid::new_v4()).await;
+    let res = srv.post("/api/games", Uuid::new_v4()).send().await.unwrap();
+    assert_eq!(res.status(), 429);
+    assert_eq!(res.json::<Value>().await.unwrap()["error"]["code"], "rate_limited");
+}
+
+#[tokio::test]
+async fn stop_ends_the_game_as_stopped() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_delay = Duration::from_millis(30);
+    let srv = start(cfg).await;
+    let session = Uuid::new_v4();
+    let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+    let mut sse = srv.stream(&id, None).await;
+    srv.start_game(session, &id).await;
+    for _ in 0..5 {
+        sse.next().await.unwrap();
+    }
+    let res = srv.post(&format!("/api/games/{id}/stop"), Uuid::new_v4()).send().await.unwrap();
+    assert_eq!(res.status(), 403, "only the owner may stop");
+    let res = srv.post(&format!("/api/games/{id}/stop"), session).send().await.unwrap();
+    assert_eq!(res.status(), 202);
+    let events = sse.collect().await;
+    let end = events.last().unwrap();
+    assert_eq!(end.event, "end");
+    assert_eq!(end.data["reason"], "stopped");
+}
+
+/// With many deliberate mistakes, `refuse` turns sure-waste moves into
+/// `refused` events and the game still ends.
+#[tokio::test]
+async fn guard_refuse_with_a_clumsy_model() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_error_rate = 0.6;
+    cfg.maze_guard = GuardMode::Refuse;
+    let srv = start(cfg).await;
+    let mut refused = 0;
+    let mut ends = Vec::new();
+    for _ in 0..4 {
+        let session = Uuid::new_v4();
+        let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+        let mut sse = srv.stream(&id, None).await;
+        srv.start_game(session, &id).await;
+        let events = sse.collect().await;
+        assert_contiguous(&events[1..], 1);
+        refused += events.iter().filter(|e| e.event == "refused").count();
+        for e in events.iter().filter(|e| e.event == "refused") {
+            let reason = e.data["reason"].as_str().unwrap();
+            assert!(
+                [
+                    "that is a wall you already hit",
+                    "that way is explored, nothing left there",
+                    "there is a new way here"
+                ]
+                .contains(&reason)
+            );
+        }
+        ends.push(events.last().unwrap().data["reason"].as_str().unwrap().to_string());
+    }
+    assert!(refused > 0, "a 60% error rate must trigger the guard");
+    assert!(ends.iter().all(|r| r == "exit" || r == "limit"), "{ends:?}");
+}
+
+/// `override` replaces sure-waste moves with the teacher's: always escapes.
+#[tokio::test]
+async fn guard_override_always_escapes() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_error_rate = 0.6;
+    cfg.maze_guard = GuardMode::Override;
+    let srv = start(cfg).await;
+    let mut overridden = 0;
+    for _ in 0..4 {
+        let session = Uuid::new_v4();
+        let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+        let mut sse = srv.stream(&id, None).await;
+        srv.start_game(session, &id).await;
+        let events = sse.collect().await;
+        overridden += events.iter().filter(|e| e.event == "move" && e.data["overridden"] == true).count();
+        assert!(!events.iter().any(|e| e.event == "refused"));
+        let end = events.last().unwrap();
+        assert!(end.data["reason"] == "exit" || end.data["reason"] == "limit", "{:?}", end.data);
+    }
+    assert!(overridden > 0);
+}
+
+/// 20 mock games at once: no stream stalls for a second, memory stays small.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn twenty_games_at_once() {
+    let mut cfg = Config::for_tests();
+    cfg.mock_delay = Duration::from_millis(20);
+    let srv = std::sync::Arc::new(start(cfg).await);
+    let mut tasks = Vec::new();
+    for _ in 0..20 {
+        let srv = srv.clone();
+        tasks.push(tokio::spawn(async move {
+            let session = Uuid::new_v4();
+            let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+            let mut sse = srv.stream(&id, None).await;
+            sse.next().await.unwrap();
+            srv.start_game(session, &id).await;
+            let mut worst = Duration::ZERO;
+            let mut last = Instant::now();
+            let mut end = None;
+            while let Some(e) = sse.next().await {
+                worst = worst.max(last.elapsed());
+                last = Instant::now();
+                if e.event == "end" {
+                    end = Some(e.data["reason"].as_str().unwrap().to_string());
+                }
+            }
+            (end, worst)
+        }));
+    }
+    for t in tasks {
+        let (end, worst) = t.await.unwrap();
+        assert_eq!(end.as_deref(), Some("exit"));
+        assert!(worst < Duration::from_secs(1), "an event waited {worst:?}");
+    }
+    if let Some(rss_kb) = rss_kb() {
+        assert!(rss_kb < 100 * 1024, "RSS {rss_kb} KB");
+    }
+}
+
+fn rss_kb() -> Option<u64> {
+    let out =
+        std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}

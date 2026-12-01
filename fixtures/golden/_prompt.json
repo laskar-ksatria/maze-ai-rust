@@ -1,0 +1,53 @@
+{
+ "system": "You are a gladiator trapped in a dark maze. You cannot see the map; you only feel the 4 cells around you.\nRules:\n- Call exactly ONE move tool per turn. You may write one short sentence with your plan before the call.\n- If a direction says EXIT, move there.\n- Prefer \"open (new)\" paths. Never go into \"explored (nothing left)\".\n- If you are told \"Next: call move_...\", call exactly that tool.\n- Do not walk into walls. Never give up. Always make a real tool call, never write the call as text.",
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "move_up",
+    "description": "Move up (y - 1) and follow the corridor until the next junction, dead end or the exit.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "move_down",
+    "description": "Move down (y + 1) and follow the corridor until the next junction, dead end or the exit.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "move_left",
+    "description": "Move left (x - 1) and follow the corridor until the next junction, dead end or the exit.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "move_right",
+    "description": "Move right (x + 1) and follow the corridor until the next junction, dead end or the exit.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  }
+ ]
+}

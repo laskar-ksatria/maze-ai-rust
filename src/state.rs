@@ -1,0 +1,274 @@
+//! `App`: everything the handlers and game loops share, plus the background
+//! tasks (health checks, janitor, metrics) and graceful shutdown.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::{Notify, Semaphore};
+
+use crate::config::{Config, LlmMode};
+use crate::engine::{EndReason, Registry, Status};
+use crate::llm::LlmClient;
+use crate::store::Store;
+use crate::util::RateLimiter;
+
+/// A ready game that is not started within this time expires.
+pub const READY_TIMEOUT: Duration = Duration::from_secs(120);
+/// A playing game nobody watches for this long is stopped.
+pub const DISCONNECT_GRACE: Duration = Duration::from_secs(60);
+/// Ended games stay in memory this long (for replay), then Mongo serves them.
+pub const KEEP_ENDED: Duration = Duration::from_secs(300);
+
+pub type AppState = Arc<App>;
+
+/// `system.txt` and `tools.json`, identical to the ones used in training.
+pub struct Prompts {
+    pub system: String,
+    pub tools: Value,
+}
+
+impl Prompts {
+    pub fn load(dir: &Path) -> Result<Prompts, String> {
+        let system_path = dir.join("system.txt");
+        let tools_path = dir.join("tools.json");
+        // Read as is: no trimming, the bytes must match training.
+        let system = std::fs::read_to_string(&system_path).map_err(|e| format!("{}: {e}", system_path.display()))?;
+        let raw = std::fs::read_to_string(&tools_path).map_err(|e| format!("{}: {e}", tools_path.display()))?;
+        let tools: Value = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", tools_path.display()))?;
+        let names: Vec<&str> = tools
+            .as_array()
+            .map(|a| a.iter().filter_map(|t| t["function"]["name"].as_str()).collect())
+            .unwrap_or_default();
+        if names != ["move_up", "move_down", "move_left", "move_right"] {
+            return Err(format!("{}: expected the 4 move tools, found {names:?}", tools_path.display()));
+        }
+        Ok(Prompts { system, tools })
+    }
+}
+
+/// Counters for the per-minute log line.
+#[derive(Default)]
+pub struct Metrics {
+    pub latency_total_ms: AtomicU64,
+    pub latency_count: AtomicU64,
+    pub guard_refusals: AtomicU64,
+    pub overrides: AtomicU64,
+    pub format_fallbacks: AtomicU64,
+    pub llm_errors: AtomicU64,
+}
+
+impl Metrics {
+    pub fn record_latency(&self, ms: u64) {
+        self.latency_total_ms.fetch_add(ms, Ordering::Relaxed);
+        self.latency_count.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub struct App {
+    pub config: Config,
+    pub prompts: Prompts,
+    pub registry: Registry,
+    pub llm: Arc<dyn LlmClient>,
+    pub llm_sem: Arc<Semaphore>,
+    /// Model calls waiting for a slot.
+    pub llm_waiting: AtomicUsize,
+    pub store: Store,
+    pub llm_up: AtomicBool,
+    pub mongo_up: AtomicBool,
+    pub metrics: Metrics,
+    pub create_limiter: RateLimiter,
+    pub visit_limiter: RateLimiter,
+    pub shutting_down: AtomicBool,
+    /// Game loops still running, and a signal when the last one ends.
+    pub runners: AtomicUsize,
+    pub runners_done: Notify,
+}
+
+impl App {
+    pub fn new(config: Config, prompts: Prompts, llm: Arc<dyn LlmClient>, store: Store) -> AppState {
+        let mock = config.llm_mode == LlmMode::Mock;
+        Arc::new(App {
+            llm_sem: Arc::new(Semaphore::new(config.llm_max_concurrency)),
+            create_limiter: RateLimiter::per_minute(config.create_rate_per_min),
+            visit_limiter: RateLimiter::per_minute(config.visit_rate_per_min),
+            config,
+            prompts,
+            registry: Registry::default(),
+            llm,
+            llm_waiting: AtomicUsize::new(0),
+            store,
+            llm_up: AtomicBool::new(mock),
+            mongo_up: AtomicBool::new(false),
+            metrics: Metrics::default(),
+            shutting_down: AtomicBool::new(false),
+            runners: AtomicUsize::new(0),
+            runners_done: Notify::new(),
+        })
+    }
+
+    pub fn llm_ready(&self) -> bool {
+        self.config.llm_mode == LlmMode::Mock || self.llm_up.load(Ordering::Relaxed)
+    }
+}
+
+/// llama-server's `/health`, derived from `LLM_BASE_URL` (`…/v1` -> `…/health`).
+pub fn llm_health_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base);
+    format!("{base}/health")
+}
+
+/// Starts the background tasks: model and Mongo health every 10 s, the
+/// janitor every second, and the metrics log every minute.
+pub fn spawn_background(app: &AppState) {
+    if app.config.llm_mode == LlmMode::Http {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let client = reqwest::Client::builder().timeout(Duration::from_secs(3)).build().expect("reqwest client");
+            let url = llm_health_url(&app.config.llm_base_url);
+            let mut tick = tokio::time::interval(Duration::from_secs(10));
+            loop {
+                tick.tick().await;
+                let up = matches!(client.get(&url).send().await, Ok(r) if r.status().is_success());
+                if app.llm_up.swap(up, Ordering::Relaxed) != up {
+                    if up {
+                        tracing::info!("model is up");
+                    } else {
+                        tracing::warn!(url = %url, "model is down");
+                    }
+                }
+            }
+        });
+    }
+
+    if app.store.db().is_some() {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(10));
+            loop {
+                tick.tick().await;
+                let up = app.store.ping().await;
+                if app.mongo_up.swap(up, Ordering::Relaxed) != up {
+                    if up {
+                        tracing::info!("mongo is up");
+                    } else {
+                        tracing::warn!("mongo is down");
+                    }
+                }
+            }
+        });
+    }
+
+    let janitor = app.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut n: u64 = 0;
+        loop {
+            tick.tick().await;
+            sweep(&janitor);
+            n += 1;
+            if n.is_multiple_of(60) {
+                janitor.create_limiter.cleanup();
+                janitor.visit_limiter.cleanup();
+            }
+        }
+    });
+
+    let metrics = app.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            log_metrics(&metrics);
+        }
+    });
+}
+
+/// Expires unstarted games, stops unwatched ones, forgets old ended ones.
+pub fn sweep(app: &App) {
+    for h in app.registry.all() {
+        match h.status() {
+            Status::Ready if h.age() >= READY_TIMEOUT => {
+                if h.finish(EndReason::Expired) {
+                    tracing::info!(game_id = %h.id, "game expired (never started)");
+                }
+            }
+            Status::Queued | Status::Running => {
+                if h.unwatched_for().is_some_and(|d| d >= DISCONNECT_GRACE) {
+                    tracing::info!(game_id = %h.id, "nobody watching, stopping game");
+                    h.request_stop(EndReason::Stopped);
+                }
+            }
+            Status::Ended | Status::Expired if h.ended_for().is_some_and(|d| d >= KEEP_ENDED) => {
+                app.registry.remove(&h.id);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn log_metrics(app: &App) {
+    let m = &app.metrics;
+    let count = m.latency_count.swap(0, Ordering::Relaxed);
+    let total = m.latency_total_ms.swap(0, Ordering::Relaxed);
+    let active = app.registry.count(|_, s| matches!(s, Status::Queued | Status::Running));
+    let ready = app.registry.count(|_, s| s == Status::Ready);
+    tracing::info!(
+        active_games = active,
+        ready_games = ready,
+        model_queue = app.llm_waiting.load(Ordering::Relaxed),
+        model_calls = count,
+        avg_model_latency_ms = total.checked_div(count).unwrap_or(0),
+        guard_refusals = m.guard_refusals.swap(0, Ordering::Relaxed),
+        overrides = m.overrides.swap(0, Ordering::Relaxed),
+        format_fallbacks = m.format_fallbacks.swap(0, Ordering::Relaxed),
+        llm_errors = m.llm_errors.swap(0, Ordering::Relaxed),
+        "metrics (last minute)"
+    );
+}
+
+/// SIGTERM: refuse new games, end every active game with `interrupted`,
+/// wait for the loops (max 5 s), then flush Mongo (max 3 s).
+pub async fn shutdown(app: &AppState) {
+    app.shutting_down.store(true, Ordering::SeqCst);
+    for h in app.registry.all() {
+        match h.status() {
+            Status::Ready => {
+                h.finish(EndReason::Interrupted);
+            }
+            Status::Queued | Status::Running => h.request_stop(EndReason::Interrupted),
+            _ => {}
+        }
+    }
+    let wait = async {
+        loop {
+            let done = app.runners_done.notified();
+            tokio::pin!(done);
+            done.as_mut().enable();
+            if app.runners.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            done.await;
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(5), wait).await.is_err() {
+        tracing::warn!("some game loops did not stop in time");
+    }
+    app.store.flush(Duration::from_secs(3)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::llm_health_url;
+
+    #[test]
+    fn health_url() {
+        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1"), "http://127.0.0.1:4010/health");
+        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1/"), "http://127.0.0.1:4010/health");
+        assert_eq!(llm_health_url("http://host:4010"), "http://host:4010/health");
+    }
+}
