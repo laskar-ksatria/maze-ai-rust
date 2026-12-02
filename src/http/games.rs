@@ -18,7 +18,7 @@ use super::{client_ip, query_param, session_id, user_agent};
 use crate::engine::registry::snapshot_from_doc;
 use crate::engine::{EndReason, GameHandle, Status, runner};
 use crate::error::ApiError;
-use crate::maze::{Level, generate_maze_map};
+use crate::maze::{Difficulty, Level, generate_maze};
 use crate::state::AppState;
 use crate::store::models::{GameDoc, SessionOp};
 use crate::util::hash_ip;
@@ -26,13 +26,15 @@ use crate::util::hash_ip;
 #[derive(Debug, Default, Deserialize)]
 struct CreateBody {
     level: Option<String>,
+    difficulty: Option<String>,
 }
 
 pub fn parse_game_id(id: &str) -> Result<Uuid, ApiError> {
     Uuid::parse_str(id).map_err(|_| ApiError::game_not_found())
 }
 
-/// `POST /api/games` (body optional: `{"level": "forest"}`) -> `201` + snapshot.
+/// `POST /api/games` (body optional: `{"level": "forest", "difficulty": "hard"}`)
+/// -> `201` + snapshot. No difficulty = `MAZE_DIFFICULTY`.
 pub async fn create(
     State(app): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -59,6 +61,10 @@ pub async fn create(
     {
         return Err(ApiError::invalid_level(level.as_str()));
     }
+    let difficulty = match body.difficulty.as_deref() {
+        None => app.config.maze_difficulty,
+        Some(d) => Difficulty::parse(d).ok_or_else(ApiError::invalid_difficulty)?,
+    };
     if !app.llm_ready() {
         return Err(ApiError::llm_unavailable());
     }
@@ -70,7 +76,7 @@ pub async fn create(
         }
     }
 
-    let map = generate_maze_map(level, &mut StdRng::from_entropy());
+    let map = generate_maze(level, difficulty, &mut StdRng::from_entropy());
     let handle = GameHandle::new(
         session,
         map,
@@ -86,7 +92,7 @@ pub async fn create(
         ip_hash,
         user_agent: user_agent(&headers),
     });
-    tracing::info!(game_id = %handle.id, level = level.as_str(), "game created");
+    tracing::info!(game_id = %handle.id, level = level.as_str(), difficulty = difficulty.as_str(), "game created");
     Ok((StatusCode::CREATED, Json(handle.snapshot())))
 }
 
@@ -200,7 +206,9 @@ fn summary_from_doc(doc: &GameDoc) -> Value {
         "status": doc.status,
         "reason": doc.reason,
         "level": doc.level,
+        "difficulty": doc.map.difficulty,
         "shortest_path": doc.map.shortest_path,
+        "junctions": doc.map.junctions,
         "stats": {
             "steps": doc.stats.steps,
             "wall_hits": doc.stats.wall_hits,

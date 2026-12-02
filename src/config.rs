@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use axum::http::HeaderValue;
 
-use crate::maze::Level;
+use crate::maze::{Difficulty, Level};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlmMode {
@@ -53,6 +53,8 @@ pub struct Config {
     pub mock_delay: Duration,
     pub mock_error_rate: f64,
     pub maze_level: Level,
+    /// Used when `POST /api/games` does not ask for one.
+    pub maze_difficulty: Difficulty,
     pub maze_guard: GuardMode,
     pub prompt_dir: PathBuf,
     pub max_active_games: usize,
@@ -112,6 +114,10 @@ impl Config {
                 let v = opt("MAZE_LEVEL", "forest");
                 Level::parse(&v).ok_or(format!("MAZE_LEVEL must be forest or cave, got {v:?}"))?
             },
+            maze_difficulty: {
+                let v = opt("MAZE_DIFFICULTY", "normal");
+                Difficulty::parse(&v).ok_or(format!("MAZE_DIFFICULTY must be normal or hard, got {v:?}"))?
+            },
             maze_guard: match opt("MAZE_GUARD", "refuse").as_str() {
                 "off" => GuardMode::Off,
                 "refuse" => GuardMode::Refuse,
@@ -149,6 +155,7 @@ impl Config {
             mock_delay: Duration::ZERO,
             mock_error_rate: 0.0,
             maze_level: Level::Forest,
+            maze_difficulty: Difficulty::Normal,
             maze_guard: GuardMode::Refuse,
             prompt_dir: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/prompts")),
             max_active_games: 20,

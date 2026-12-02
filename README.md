@@ -33,7 +33,8 @@ cargo fmt --check
   training prompt changes, re-export the fixtures and copy the prompts again.
 - `tests/e2e_mock.rs` plays full games over HTTP + SSE: event order, reconnect with
   `Last-Event-ID`, API key and state rules, both guard modes, and 20 games at once.
-- `tests/live_model.rs` runs against a real llama-server and is skipped by plain `cargo test`:
+- `tests/live_model.rs` runs against a real llama-server and is skipped by plain `cargo test`
+  (`LIVE_DIFFICULTY=hard` plays hard maps):
 
   ```sh
   cargo test --test live_model -- --ignored --nocapture --test-threads=1

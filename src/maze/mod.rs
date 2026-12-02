@@ -12,7 +12,7 @@ pub mod text;
 use serde::{Deserialize, Serialize};
 
 pub use game::{MazeGame, Trace, WalkOutcome, WalkResult};
-pub use generator::generate_maze_map;
+pub use generator::{generate_maze, generate_maze_map};
 pub use labels::Label;
 
 /// The four directions, always in this order: it decides the order of the
@@ -105,6 +105,25 @@ impl Level {
         }
     }
 
+    /// Allowed shortest route start -> exit for a difficulty. Hard maps have
+    /// more branches, so the tree is shallower and the routes shorter.
+    pub fn route(self, difficulty: Difficulty) -> (u32, u32) {
+        match (difficulty, self) {
+            (Difficulty::Normal, _) => self.spec().route,
+            (Difficulty::Hard, Level::Forest) => (36, 90),
+            (Difficulty::Hard, Level::Cave) => (60, 260),
+        }
+    }
+
+    /// Hard maps only: at least this many junctions in the map, and on the
+    /// shortest route (each one is a choice the robot can get wrong).
+    pub fn hard_min_junctions(self) -> (u32, u32) {
+        match self {
+            Level::Forest => (12, 6),
+            Level::Cave => (26, 10),
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Level::Forest => "forest",
@@ -121,17 +140,51 @@ impl Level {
     }
 }
 
+/// How the map is carved. The model sees the same kind of prompt either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Difficulty {
+    /// Recursive backtracker: long corridors, few junctions (the training maps).
+    #[default]
+    Normal,
+    /// Growing tree: about twice the junctions and dead ends, exit among the
+    /// farthest dead ends. Routes are shorter (a branchier tree is shallower).
+    Hard,
+}
+
+impl Difficulty {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Difficulty::Normal => "normal",
+            Difficulty::Hard => "hard",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Difficulty> {
+        match s {
+            "normal" => Some(Difficulty::Normal),
+            "hard" => Some(Difficulty::Hard),
+            _ => None,
+        }
+    }
+}
+
 /// The real map. Only the backend holds it; the model never sees it.
 /// `grid[y][x]`: 0 path, 1 wall.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MazeMap {
     pub level: Level,
+    #[serde(default)]
+    pub difficulty: Difficulty,
     pub width: usize,
     pub height: usize,
     pub start: Point,
     pub exit: Point,
     pub shortest_path: u32,
     pub dead_ends: u32,
+    /// Cells with 3 or 4 open neighbours.
+    #[serde(default)]
+    pub junctions: u32,
     pub grid: Vec<Vec<u8>>,
 }
 

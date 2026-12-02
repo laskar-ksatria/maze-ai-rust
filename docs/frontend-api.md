@@ -111,7 +111,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 ### 3.1 `POST /api/games`
 
-Body opsional: `{"level": "forest"}`. Produksi hanya `forest`; level lain → `400 invalid_level`.
+Body opsional: `{"level": "forest", "difficulty": "hard"}`. Produksi hanya `forest`; level lain → `400 invalid_level`.
+
+| `difficulty` | Map | Forest (rata-rata) |
+|---|---|---|
+| `normal` | Lorong panjang, sedikit cabang (sama seperti data training) | 7 persimpangan, 8 jalan buntu, rute 45–90 sel |
+| `hard` | Banyak persimpangan dan jalan buntu; exit di antara jalan buntu terjauh | 14 persimpangan, 17 jalan buntu, rute 36–80 sel, ≥ 6 persimpangan di rute |
+
+Tanpa `difficulty` → nilai `MAZE_DIFFICULTY` di server (default `normal`). Nilai lain → `400 invalid_difficulty`. Map `hard` butuh lebih banyak panggilan model (uji dengan model asli: 21–70 panggilan, semua sampai exit), jadi game lebih lama.
 
 - Memanggil lagi saat masih ada game `ready` (belum di-start) milik session yang sama → game lama otomatis `expired` dan diganti map baru. Jadi tombol "Generate" boleh ditekan berkali-kali.
 - Saat game session ini masih `queued`/`running` → `429 too_many_active_games`.
@@ -127,10 +134,13 @@ Dikembalikan oleh `POST /api/games`, `GET /api/games/{id}`, dan event SSE `snaps
   "game_id": "78c180c0-6e8d-4416-af5c-f02acc940e52",
   "status": "ready",
   "level": "forest",
+  "difficulty": "normal",
   "width": 21, "height": 15,
   "start": {"x": 19, "y": 13},
   "exit": {"x": 7, "y": 7},
   "shortest_path": 82,
+  "junctions": 7,
+  "dead_ends": 9,
   "grid":   [[1,1,1,…], …],
   "memory": [[-1,-1,…], …],
   "pos": {"x": 19, "y": 13},
@@ -147,6 +157,8 @@ Dikembalikan oleh `POST /api/games`, `GET /api/games/{id}`, dan event SSE `snaps
 | `memory[y][x]` | Catatan robot: `-1` belum diketahui (kabut), `0` jalan, `1` dinding. Untuk panel "Robot's view" |
 | `pos` | Posisi robot sekarang |
 | `exit` | Posisi exit (robot sendiri belum tahu sampai ia di sebelahnya) |
+| `difficulty` | `normal` · `hard` |
+| `junctions` / `dead_ends` | Jumlah persimpangan (sel dengan ≥ 3 jalan) dan jalan buntu di map. Bisa ditampilkan sebagai info tingkat kesulitan |
 | `status` | `ready` · `queued` · `running` · `ended` · `expired` |
 | `reason` | `null` selama main. Setelah selesai: `exit` · `stopped` · `limit` · `error` · `expired` · `interrupted` |
 | `seq` | Nomor event terakhir yang sudah tercermin di snapshot ini (lihat 4.3) |
@@ -171,7 +183,9 @@ Dikembalikan oleh `POST /api/games`, `GET /api/games/{id}`, dan event SSE `snaps
       "status": "ended",
       "reason": "exit",
       "level": "forest",
+      "difficulty": "normal",
       "shortest_path": 82,
+      "junctions": 7,
       "stats": {"steps": 98, "wall_hits": 0, "mapped_pct": 67, "game_ms": 29400, "model_calls": 11, "rounds": 1},
       "created_at": "2026-12-01T14:15:30Z",
       "started_at": "2026-12-01T14:15:30Z",
@@ -343,6 +357,7 @@ Semua error JSON berbentuk:
 | 400 | `invalid_session` | `X-Session-Id` kosong atau bukan UUID |
 | 400 | `invalid_body` | Body bukan JSON yang valid |
 | 400 | `invalid_level` | Level selain yang tersedia |
+| 400 | `invalid_difficulty` | `difficulty` selain `normal` / `hard` |
 | 400 | `invalid_query` | `limit` / `days` di luar rentang |
 | 401 | `unauthorized` | API key tidak ada atau salah |
 | 403 | `not_owner` | `start`/`stop` game milik session lain |

@@ -6,7 +6,8 @@
 //! ```
 //!
 //! `LLM_BASE_URL` (default `http://127.0.0.1:4010/v1`), `LLM_MODEL`,
-//! `LLM_API_KEY` (if the server has one), `LIVE_GAMES` (default 4).
+//! `LLM_API_KEY` (if the server has one), `LIVE_GAMES` (default 4),
+//! `LIVE_DIFFICULTY` (`normal` or `hard`, default `normal`).
 //! One test at a time: the prefix-cache check needs the slots to itself.
 
 mod common;
@@ -20,7 +21,7 @@ use pixel_maze_backend::llm::client::parse_decision;
 use pixel_maze_backend::llm::types::ChatResponse;
 use pixel_maze_backend::llm::{ChatMessage, ChatRequest, HttpLlm, LlmClient};
 use pixel_maze_backend::maze::labels::labels;
-use pixel_maze_backend::maze::{Label, Level, MazeGame, generate_maze_map, text};
+use pixel_maze_backend::maze::{Difficulty, Label, Level, MazeGame, generate_maze_map, text};
 use pixel_maze_backend::state::Prompts;
 use pixel_maze_backend::store::WriteOp;
 use pixel_maze_backend::store::models::LlmCallDoc;
@@ -196,6 +197,8 @@ async fn full_games_over_http_and_sse() {
     cfg.llm_base_url = base_url();
     cfg.llm_model = model();
     cfg.llm_api_key = api_key();
+    cfg.maze_difficulty =
+        Difficulty::parse(&env("LIVE_DIFFICULTY", "normal")).expect("LIVE_DIFFICULTY: normal or hard");
     let llm = Arc::new(HttpLlm::new(&cfg.llm_base_url, cfg.llm_timeout, cfg.llm_api_key.as_deref()).unwrap());
     let mut srv = common::start_with_llm(cfg, llm).await;
 
@@ -220,9 +223,13 @@ async fn full_games_over_http_and_sse() {
         .collect();
     calls.sort_by_key(|c| (c.game_id.clone(), c.call));
 
-    println!("\n{:<38} {:>6} {:>6} {:>6} {:>6} {:>6} {:>7}", "game", "result", "calls", "steps", "walls", "map%", "ms");
+    println!(
+        "\n{:<38} {:>6} {:>5} {:>6} {:>6} {:>6} {:>6} {:>6} {:>7}",
+        "game", "result", "junc", "route", "calls", "steps", "walls", "map%", "ms"
+    );
     let mut escaped = 0;
     for (id, events) in &results {
+        let map = &events[0].data;
         let end = &events.last().unwrap().data;
         let stats = &end["stats"];
         let reason = end["reason"].as_str().unwrap();
@@ -232,7 +239,16 @@ async fn full_games_over_http_and_sse() {
                 .iter()
                 .map(|v| v.to_string())
                 .collect();
-        println!("{id:<38} {reason:>6} {:>6} {:>6} {:>6} {:>6} {:>7}", cols[0], cols[1], cols[2], cols[3], cols[4]);
+        println!(
+            "{id:<38} {reason:>6} {:>5} {:>6} {:>6} {:>6} {:>6} {:>6} {:>7}",
+            map["junctions"].to_string(),
+            map["shortest_path"].to_string(),
+            cols[0],
+            cols[1],
+            cols[2],
+            cols[3],
+            cols[4]
+        );
         assert!(matches!(reason, "exit" | "limit"), "game {id} ended with {reason}");
         let errors: Vec<_> = events.iter().filter(|e| e.event == "error").map(|e| &e.data).collect();
         assert!(errors.is_empty(), "game {id}: model errors {errors:?}");

@@ -33,6 +33,10 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "invalid_level", format!("Level tidak tersedia. Pilihan: {allowed}"))
     }
 
+    pub fn invalid_difficulty() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "invalid_difficulty", "Difficulty tidak dikenal. Pilihan: normal, hard")
+    }
+
     pub fn game_not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "game_not_found", "Game tidak ditemukan")
     }

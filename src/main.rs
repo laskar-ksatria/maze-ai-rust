@@ -64,6 +64,7 @@ async fn main() -> ExitCode {
         addr = %config.bind_addr,
         mode = config.llm_mode.as_str(),
         level = config.maze_level.as_str(),
+        difficulty = config.maze_difficulty.as_str(),
         guard = ?config.maze_guard,
         "maze-api listening"
     );

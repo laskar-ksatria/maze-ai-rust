@@ -45,7 +45,16 @@ pub struct MapDoc {
     pub exit: Point,
     pub shortest_path: i32,
     pub dead_ends: i32,
+    /// `normal` or `hard` (missing in games saved before hard maps existed).
+    #[serde(default = "normal")]
+    pub difficulty: String,
+    #[serde(default)]
+    pub junctions: i32,
     pub grid: Vec<Vec<i32>>,
+}
+
+fn normal() -> String {
+    "normal".into()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -357,3 +357,44 @@ fn rss_kb() -> Option<u64> {
         std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok()?;
     String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
+
+#[tokio::test]
+async fn hard_maze_on_request_or_by_default() {
+    let srv = start(Config::for_tests()).await;
+    let session = Uuid::new_v4();
+
+    let res =
+        srv.post("/api/games", session).json(&serde_json::json!({ "difficulty": "extreme" })).send().await.unwrap();
+    assert_eq!(res.status(), 400);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "invalid_difficulty");
+
+    let normal = srv.create(session).await;
+    assert_eq!(normal["difficulty"], "normal");
+
+    let res = srv
+        .post("/api/games", session)
+        .json(&serde_json::json!({ "level": "forest", "difficulty": "hard" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 201);
+    let snap: Value = res.json().await.unwrap();
+    assert_eq!(snap["difficulty"], "hard");
+    assert!(snap["junctions"].as_u64().unwrap() >= 12, "junctions {}", snap["junctions"]);
+    assert!(snap["dead_ends"].as_u64().unwrap() > 0);
+
+    // The teacher still finds the exit.
+    let id = snap["game_id"].as_str().unwrap().to_string();
+    let mut sse = srv.stream(&id, None).await;
+    assert_eq!(sse.next().await.unwrap().event, "snapshot");
+    srv.start_game(session, &id).await;
+    let events = sse.collect().await;
+    assert_eq!(events.last().unwrap().data["reason"], "exit");
+
+    // MAZE_DIFFICULTY=hard: no body gives a hard map.
+    let mut cfg = Config::for_tests();
+    cfg.maze_difficulty = pixel_maze_backend::maze::Difficulty::Hard;
+    let srv = start(cfg).await;
+    assert_eq!(srv.create(Uuid::new_v4()).await["difficulty"], "hard");
+}

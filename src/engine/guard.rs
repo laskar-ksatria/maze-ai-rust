@@ -51,7 +51,7 @@ fn choices(game: &MazeGame) -> Vec<Dir> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maze::{Level, MazeMap, Point};
+    use crate::maze::{Difficulty, Level, MazeMap, Point};
 
     /// The map of `maze-map-tools.md` (start (1,13), exit (19,13)).
     fn doc_game() -> MazeGame {
@@ -75,12 +75,14 @@ mod tests {
         let grid = rows.iter().map(|r| r.bytes().map(|b| (b == b'#') as u8).collect()).collect();
         MazeGame::new(MazeMap {
             level: Level::Forest,
+            difficulty: Difficulty::Normal,
             width: 21,
             height: 15,
             start: Point::new(1, 13),
             exit: Point::new(19, 13),
             shortest_path: 54,
             dead_ends: 11,
+            junctions: 0,
             grid,
         })
     }
