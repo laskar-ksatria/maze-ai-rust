@@ -64,6 +64,9 @@ pub struct Config {
     pub store_events: bool,
     pub store_llm_calls: bool,
     pub data_ttl_days: u32,
+    /// Scheduler: events and model calls older than this are deleted every
+    /// minute. `None` (`DATA_PURGE_AFTER_MIN=0`) = only the `DATA_TTL_DAYS` index.
+    pub data_purge_after: Option<Duration>,
     /// Salt for hashing IP addresses (they are never stored raw).
     pub ip_hash_salt: String,
     /// Offset from UTC used to cut days in the visit statistics (WIB = 7).
@@ -132,6 +135,10 @@ impl Config {
             store_events: parse_bool("STORE_EVENTS", true)?,
             store_llm_calls: parse_bool("STORE_LLM_CALLS", true)?,
             data_ttl_days: parse("DATA_TTL_DAYS", "14")?,
+            data_purge_after: match parse::<u64>("DATA_PURGE_AFTER_MIN", "5")? {
+                0 => None,
+                min => Some(Duration::from_secs(min * 60)),
+            },
             ip_hash_salt: opt("IP_HASH_SALT", ""),
             visit_utc_offset_hours,
         })
@@ -165,6 +172,7 @@ impl Config {
             store_events: true,
             store_llm_calls: true,
             data_ttl_days: 14,
+            data_purge_after: None,
             ip_hash_salt: "test".into(),
             visit_utc_offset_hours: 7,
         }

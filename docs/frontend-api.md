@@ -293,7 +293,7 @@ export function watchGame(gameId: string, ui: {
 - Koneksi baru **tanpa** `last_event_id` → `snapshot` (keadaan sekarang) lalu hanya event baru. Cocok untuk penonton yang datang di tengah game.
 - `last_event_id=0` → seluruh game diputar ulang dari awal. Dalam mode ini, pakai snapshot hanya untuk map (`grid`, `start`, `exit`, ukuran). Mulai robot dari `start` dengan kabut kosong, kecuali sel `start` dan 4 tetangganya yang sudah diketahui sejak awal (nilainya dari `grid`).
 - `snapshot.seq` = nomor event terakhir yang sudah tercermin di snapshot. Event dengan `id <= seq` sudah termasuk di dalamnya.
-- Setelah `end`, server menutup stream. Game yang sudah selesai tetap bisa diputar ulang (dari memori selama 5 menit, sesudahnya dari database).
+- Setelah `end`, server menutup stream. Game yang sudah selesai bisa diputar ulang dari memori selama 5 menit. Sesudahnya event-nya sudah dihapus dari database (`DATA_PURGE_AFTER_MIN`, default 5 menit), jadi stream hanya berisi `snapshot` (posisi akhir) dan `end`.
 
 ### 4.4 Aturan waktu dari backend
 

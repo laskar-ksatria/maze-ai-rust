@@ -131,6 +131,16 @@ impl Store {
         }
     }
 
+    /// Deletes `maze_game_events` and `maze_llm_calls` with `ts` before
+    /// `cutoff`. Returns how many of each were deleted.
+    pub async fn purge_before(&self, cutoff: ChronoDateTime<Utc>) -> Result<(u64, u64), MongoError> {
+        let Some(db) = self.db() else { return Ok((0, 0)) };
+        let filter = doc! { "ts": { "$lt": bson::DateTime::from_chrono(cutoff) } };
+        let events = db.collection::<Document>(EVENTS).delete_many(filter.clone()).await?.deleted_count;
+        let calls = db.collection::<Document>(LLM_CALLS).delete_many(filter).await?.deleted_count;
+        Ok((events, calls))
+    }
+
     pub async fn ping(&self) -> bool {
         let Some(db) = self.db() else { return false };
         matches!(tokio::time::timeout(Duration::from_secs(3), db.run_command(doc! { "ping": 1 })).await, Ok(Ok(_)))

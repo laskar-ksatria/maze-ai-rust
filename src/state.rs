@@ -21,6 +21,8 @@ pub const READY_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DISCONNECT_GRACE: Duration = Duration::from_secs(60);
 /// Ended games stay in memory this long (for replay), then Mongo serves them.
 pub const KEEP_ENDED: Duration = Duration::from_secs(300);
+/// How often old events and model calls are purged (`DATA_PURGE_AFTER_MIN`).
+pub const PURGE_EVERY: Duration = Duration::from_secs(60);
 
 pub type AppState = Arc<App>;
 
@@ -157,6 +159,22 @@ pub fn spawn_background(app: &AppState) {
                     } else {
                         tracing::warn!("mongo is down");
                     }
+                }
+            }
+        });
+    }
+
+    if let (Some(after), Some(_)) = (app.config.data_purge_after, app.store.db()) {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(PURGE_EVERY);
+            loop {
+                tick.tick().await;
+                let cutoff = chrono::Utc::now() - after;
+                match app.store.purge_before(cutoff).await {
+                    Ok((0, 0)) => {}
+                    Ok((events, llm_calls)) => tracing::info!(events, llm_calls, "purged old events and model calls"),
+                    Err(e) => tracing::warn!(error = %crate::store::mongo::short(&e), "purging old data failed"),
                 }
             }
         });
