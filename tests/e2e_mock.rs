@@ -32,6 +32,7 @@ async fn full_game_reaches_the_exit_and_is_stored() {
     assert_eq!((snap["width"].as_u64(), snap["height"].as_u64()), (Some(21), Some(15)));
     assert_eq!(snap["stats"]["steps"], 0);
     assert!(snap["reason"].is_null());
+    assert_eq!(snap["walk"], "corridor");
     let id = snap["game_id"].as_str().unwrap().to_string();
 
     let mut sse = srv.stream(&id, None).await;
@@ -44,7 +45,7 @@ async fn full_game_reaches_the_exit_and_is_stored() {
     assert_contiguous(&events, 1);
     let k = kinds(&events);
     assert_eq!(k[0], "start");
-    assert_eq!(events[0].data["round"], 1);
+    assert_eq!(events[0].data, serde_json::json!({ "round": 1 }), "/start: same start event as before");
     assert_eq!(*k.last().unwrap(), "end", "stream closes right after end");
     let end = &events.last().unwrap().data;
     assert_eq!(end["reason"], "exit");
@@ -80,6 +81,11 @@ async fn full_game_reaches_the_exit_and_is_stored() {
     assert_eq!(snap["status"], "ended");
     assert_eq!(snap["reason"], "exit");
     assert_eq!(snap["pos"], snap["exit"]);
+    assert_eq!(snap["walk"], "corridor");
+    assert!(
+        events.iter().any(|e| e.event == "move" && e.data["cells"].as_u64().unwrap() > 1),
+        "/start still follows corridors"
+    );
 
     // History lists it.
     let list: Value = srv.get("/api/games?limit=5", session).send().await.unwrap().json().await.unwrap();
@@ -104,6 +110,70 @@ async fn full_game_reaches_the_exit_and_is_stored() {
     let replay = srv.stream(&id, Some(0)).await.collect().await;
     assert_eq!(replay[0].event, "snapshot");
     assert_eq!(replay.len(), events.len() + 1);
+}
+
+#[tokio::test]
+async fn start_step_moves_one_cell_per_model_call() {
+    let mut srv = start(Config::for_tests()).await;
+    let session = Uuid::new_v4();
+    let snap = srv.create(session).await;
+    let id = snap["game_id"].as_str().unwrap().to_string();
+
+    // Owner only.
+    let res = srv.post(&format!("/api/games/{id}/start-step"), Uuid::new_v4()).send().await.unwrap();
+    assert_eq!(res.status(), 403);
+
+    let mut sse = srv.stream(&id, None).await;
+    assert_eq!(sse.next().await.unwrap().event, "snapshot");
+    let body = srv.start_game_step(session, &id).await;
+    assert_eq!(body, serde_json::json!({ "status": "queued", "walk": "cell" }));
+    // Only once, by either endpoint.
+    for path in ["start-step", "start"] {
+        let res = srv.post(&format!("/api/games/{id}/{path}"), session).send().await.unwrap();
+        assert_eq!(res.status(), 409, "{path} after start-step");
+    }
+
+    let events = sse.collect().await;
+    assert_contiguous(&events, 1);
+    assert_eq!(events[0].event, "start");
+    assert_eq!(events[0].data, serde_json::json!({ "round": 1, "walk": "cell" }));
+    let end = &events.last().unwrap().data;
+    assert_eq!(end["reason"], "exit");
+
+    // Every decision moves at most one cell, and streams exactly that many steps.
+    let mut steps_since_move = 0;
+    let mut moves = 0;
+    for e in &events {
+        match e.event.as_str() {
+            "step" => steps_since_move += 1,
+            "move" => {
+                let cells = e.data["cells"].as_u64().unwrap();
+                assert!(cells <= 1, "call {} moved {cells} cells", e.data["call"]);
+                assert_eq!(steps_since_move, cells);
+                steps_since_move = 0;
+                moves += 1;
+            }
+            _ => {}
+        }
+    }
+    let steps = events.iter().filter(|e| e.event == "step").count() as u64;
+    assert_eq!(steps, end["stats"]["steps"].as_u64().unwrap(), "the teacher never bumps");
+    assert_eq!(moves, end["stats"]["model_calls"].as_u64().unwrap(), "one model call per cell");
+    assert!(steps >= snap["shortest_path"].as_u64().unwrap());
+
+    let snap: Value = srv.get(&format!("/api/games/{id}"), session).send().await.unwrap().json().await.unwrap();
+    assert_eq!(snap["walk"], "cell");
+    let list: Value = srv.get("/api/games?limit=5", session).send().await.unwrap().json().await.unwrap();
+    assert_eq!(list["games"][0]["walk"], "cell");
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let last_game = srv
+        .drain_writes()
+        .into_iter()
+        .filter_map(|w| if let WriteOp::Game(g) = w { Some(g) } else { None })
+        .next_back()
+        .unwrap();
+    assert_eq!(last_game.walk, "cell");
 }
 
 #[tokio::test]

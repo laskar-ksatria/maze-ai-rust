@@ -22,6 +22,9 @@ pub struct GameDoc {
     pub level: String,
     pub status: String,
     pub reason: Option<String>,
+    /// `corridor` or `cell` (missing in games saved before the cell mode existed).
+    #[serde(default = "corridor")]
+    pub walk: String,
     pub created_at: DateTime,
     pub started_at: Option<DateTime>,
     pub ended_at: Option<DateTime>,
@@ -55,6 +58,10 @@ pub struct MapDoc {
 
 fn normal() -> String {
     "normal".into()
+}
+
+fn corridor() -> String {
+    "corridor".into()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

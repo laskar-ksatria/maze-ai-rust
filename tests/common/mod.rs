@@ -72,6 +72,13 @@ impl TestServer {
         assert_eq!(res.status(), 202, "start");
     }
 
+    /// `start-step`: the model decides every single cell.
+    pub async fn start_game_step(&self, session: Uuid, id: &str) -> Value {
+        let res = self.post(&format!("/api/games/{id}/start-step"), session).send().await.unwrap();
+        assert_eq!(res.status(), 202, "start-step");
+        res.json().await.unwrap()
+    }
+
     /// SSE with the key in the query string, like `EventSource` does.
     pub async fn stream(&self, id: &str, last_event_id: Option<u64>) -> SseClient {
         let mut req = self.client.get(format!("{}/api/games/{id}/stream?api_key={}", self.base, self.key()));

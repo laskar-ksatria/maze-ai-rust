@@ -30,6 +30,7 @@ pub fn router(app: AppState) -> Router {
         .route("/games", post(games::create).get(games::list))
         .route("/games/{id}", get(games::get_one))
         .route("/games/{id}/start", post(games::start))
+        .route("/games/{id}/start-step", post(games::start_step))
         .route("/games/{id}/stop", post(games::stop))
         .route("/games/{id}/stream", get(stream::stream))
         .route("/visits", post(visits::record))

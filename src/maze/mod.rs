@@ -11,7 +11,7 @@ pub mod text;
 
 use serde::{Deserialize, Serialize};
 
-pub use game::{MazeGame, Trace, WalkOutcome, WalkResult};
+pub use game::{MazeGame, Trace, WalkMode, WalkOutcome, WalkResult};
 pub use generator::{generate_maze, generate_maze_map};
 pub use labels::Label;
 

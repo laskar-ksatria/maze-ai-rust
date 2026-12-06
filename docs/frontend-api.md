@@ -102,6 +102,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 | `GET` | `/health` | – | Status backend (tanpa API key) | `200` / `503` |
 | `POST` | `/api/games` | wajib | Buat map baru | `201` + snapshot |
 | `POST` | `/api/games/{id}/start` | wajib (pemilik) | Mulai game | `202 {"status":"queued"}` |
+| `POST` | `/api/games/{id}/start-step` | wajib (pemilik) | Mulai game, model memilih **setiap sel** (uji coba, 3.5) | `202 {"status":"queued","walk":"cell"}` |
 | `POST` | `/api/games/{id}/stop` | wajib (pemilik) | Hentikan game | `202 {"status":"stopping"}` |
 | `GET` | `/api/games/{id}` | – | Snapshot terbaru | `200` + snapshot |
 | `GET` | `/api/games/{id}/stream` | – | Event live (SSE) | `text/event-stream` |
@@ -158,6 +159,7 @@ Dikembalikan oleh `POST /api/games`, `GET /api/games/{id}`, dan event SSE `snaps
 | `pos` | Posisi robot sekarang |
 | `exit` | Posisi exit (robot sendiri belum tahu sampai ia di sebelahnya) |
 | `difficulty` | `normal` · `hard` |
+| `walk` | `corridor` (dari `/start`, juga nilai sebelum di-start) · `cell` (dari `/start-step`) |
 | `junctions` / `dead_ends` | Jumlah persimpangan (sel dengan ≥ 3 jalan) dan jalan buntu di map. Bisa ditampilkan sebagai info tingkat kesulitan |
 | `status` | `ready` · `queued` · `running` · `ended` · `expired` |
 | `reason` | `null` selama main. Setelah selesai: `exit` · `stopped` · `limit` · `error` · `expired` · `interrupted` |
@@ -194,6 +196,19 @@ Dikembalikan oleh `POST /api/games`, `GET /api/games/{id}`, dan event SSE `snaps
   ]
 }
 ```
+
+### 3.5 `POST /api/games/{id}/start-step` (uji coba)
+
+Sama seperti `start` (pemilik saja, hanya status `ready`), tapi **satu panggilan model = satu sel**. Di `start` biasa, satu panggilan berjalan menyusuri lorong sampai persimpangan, jadi satu `move` bisa berisi banyak `step` sekaligus. Di sini model memutuskan up/down/left/right di setiap sel, sehingga di jalan lurus pun event mengalir per sel:
+
+```
+thinking → thought → step → move (cells: 1) → thinking → thought → step → move …
+```
+
+- Stream, event, dan snapshot sama persis dengan 4.1. Bedanya: `start` berisi `{"round": 1, "walk": "cell"}`, `move.cells` selalu `0` atau `1`, dan snapshot berisi `"walk": "cell"`.
+- Pesan ke model tetap memakai format training (`Followed the corridor 1 cell(s) to …`), tapi model **tidak dilatih** untuk berjalan per sel. Pantau hasilnya sebelum dipakai di production.
+- Panggilan model jauh lebih banyak (kira-kira satu per sel, 100–280 di map forest), jadi game lebih lama. Batas `limit` di mode ini 600 panggilan (bukan 200).
+- Satu game hanya bisa dimulai sekali, lewat `start` atau `start-step`.
 
 ---
 
@@ -286,7 +301,7 @@ export function watchGame(gameId: string, ui: {
 |---|---|
 | Game `ready` tidak di-start dalam 2 menit | Status `expired`. Minta pemain Generate lagi |
 | Game berjalan tanpa satu pun stream terbuka selama 60 detik | Berakhir `stopped`. Jaga stream tetap terbuka selama game berjalan |
-| 3 ronde berturut-turut tanpa langkah, atau 200 panggilan model | Berakhir `limit` |
+| 3 ronde berturut-turut tanpa langkah, atau 200 panggilan model (600 di `start-step`) | Berakhir `limit` |
 
 ---
 

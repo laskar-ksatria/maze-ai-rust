@@ -18,7 +18,7 @@ use super::{client_ip, query_param, session_id, user_agent};
 use crate::engine::registry::snapshot_from_doc;
 use crate::engine::{EndReason, GameHandle, Status, runner};
 use crate::error::ApiError;
-use crate::maze::{Difficulty, Level, generate_maze};
+use crate::maze::{Difficulty, Level, WalkMode, generate_maze};
 use crate::state::AppState;
 use crate::store::models::{GameDoc, SessionOp};
 use crate::util::hash_ip;
@@ -106,13 +106,34 @@ fn owned_game(app: &AppState, id: &str, headers: &HeaderMap) -> Result<std::sync
     Ok(handle)
 }
 
-/// `POST /api/games/{id}/start` -> `202 {"status":"queued"}`.
+/// `POST /api/games/{id}/start` -> `202 {"status":"queued"}`. Each model
+/// call follows a corridor to the next junction (as in training).
 pub async fn start(
     State(app): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let handle = owned_game(&app, &id, &headers)?;
+    start_with(app, &id, &headers, WalkMode::Corridor)
+}
+
+/// `POST /api/games/{id}/start-step` -> `202 {"status":"queued","walk":"cell"}`.
+/// For testing: the model decides every single cell, so a straight corridor
+/// streams one `thinking`/`thought`/`step`/`move` per cell.
+pub async fn start_step(
+    State(app): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    start_with(app, &id, &headers, WalkMode::Cell)
+}
+
+fn start_with(
+    app: AppState,
+    id: &str,
+    headers: &HeaderMap,
+    walk: WalkMode,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
+    let handle = owned_game(&app, id, headers)?;
     if app.shutting_down.load(Ordering::SeqCst) {
         return Err(ApiError::shutting_down());
     }
@@ -125,10 +146,15 @@ pub async fn start(
     if !app.llm_ready() {
         return Err(ApiError::llm_unavailable());
     }
-    app.registry.start_checked(&handle, app.config.max_active_games, app.config.max_active_per_session)?;
+    app.registry.start_checked(&handle, walk, app.config.max_active_games, app.config.max_active_per_session)?;
     handle.persist();
-    runner::spawn(app.clone(), handle);
-    Ok((StatusCode::ACCEPTED, Json(json!({ "status": "queued" }))))
+    tracing::info!(game_id = %handle.id, walk = walk.as_str(), "game started");
+    runner::spawn(app, handle);
+    let body = match walk {
+        WalkMode::Corridor => json!({ "status": "queued" }),
+        WalkMode::Cell => json!({ "status": "queued", "walk": walk }),
+    };
+    Ok((StatusCode::ACCEPTED, Json(body)))
 }
 
 /// `POST /api/games/{id}/stop` (owner only) -> `202 {"status":"stopping"}`.
@@ -205,6 +231,7 @@ fn summary_from_doc(doc: &GameDoc) -> Value {
         "game_id": doc.id,
         "status": doc.status,
         "reason": doc.reason,
+        "walk": doc.walk,
         "level": doc.level,
         "difficulty": doc.map.difficulty,
         "shortest_path": doc.map.shortest_path,

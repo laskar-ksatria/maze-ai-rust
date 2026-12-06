@@ -15,6 +15,34 @@ pub const MOVE_MS: u64 = 300;
 /// Animation time of a bump.
 pub const BUMP_MS: u64 = 380;
 
+/// How far one tool call walks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WalkMode {
+    /// Follow the corridor to the next junction, dead end or exit (as in training).
+    #[default]
+    Corridor,
+    /// Exactly one cell per call: the model decides every step.
+    Cell,
+}
+
+impl WalkMode {
+    /// Most cells one call may move.
+    pub fn max_cells(self) -> u32 {
+        match self {
+            WalkMode::Corridor => CORRIDOR_MAX_CELLS,
+            WalkMode::Cell => 1,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WalkMode::Corridor => "corridor",
+            WalkMode::Cell => "cell",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WalkResult {
@@ -165,6 +193,12 @@ impl MazeGame {
     /// One tool call: walk `dir` and follow the corridor until a junction, a
     /// dead end, the exit, or `CORRIDOR_MAX_CELLS`.
     pub fn walk(&mut self, dir: Dir) -> WalkOutcome {
+        self.walk_up_to(dir, CORRIDOR_MAX_CELLS)
+    }
+
+    /// Like `walk`, but stops after `max_cells` cells (1 = a single step).
+    /// The message keeps the training template: `Followed the corridor 1 cell(s) …`.
+    pub fn walk_up_to(&mut self, dir: Dir, max_cells: u32) -> WalkOutcome {
         if self.done {
             return WalkOutcome {
                 result: WalkResult::Stopped,
@@ -206,7 +240,7 @@ impl MazeGame {
 
             let revealed = self.sense();
             trace.push(Trace::Step { pos: self.pos, t_ms: self.game_ms(), revealed });
-            if n >= CORRIDOR_MAX_CELLS {
+            if n >= max_cells.max(1) {
                 break;
             }
 
@@ -242,7 +276,49 @@ pub fn round_half_even(num: u64, den: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::round_half_even;
+    use super::*;
+    use crate::maze::{Difficulty, Level, MazeMap, Point};
+
+    /// `#.....#`: a straight corridor, start (1,1), exit (5,1).
+    fn corridor_game() -> MazeGame {
+        let rows = ["#######", "#.....#", "#######"];
+        let grid = rows.iter().map(|r| r.bytes().map(|b| (b == b'#') as u8).collect()).collect();
+        MazeGame::new(MazeMap {
+            level: Level::Forest,
+            difficulty: Difficulty::Normal,
+            width: 7,
+            height: 3,
+            start: Point::new(1, 1),
+            exit: Point::new(5, 1),
+            shortest_path: 4,
+            dead_ends: 1,
+            junctions: 0,
+            grid,
+        })
+    }
+
+    #[test]
+    fn corridor_mode_follows_the_corridor() {
+        let mut g = corridor_game();
+        let out = g.walk(Dir::Right);
+        // Stops next to the exit, so the model gets to call the last move.
+        assert_eq!((out.result, out.cells, g.pos), (WalkResult::Moved, 3, Point::new(4, 1)));
+    }
+
+    #[test]
+    fn cell_mode_takes_one_cell_per_call() {
+        let mut g = corridor_game();
+        let max = WalkMode::Cell.max_cells();
+        for x in 2..=4 {
+            let out = g.walk_up_to(Dir::Right, max);
+            assert_eq!((out.result, out.cells, g.pos), (WalkResult::Moved, 1, Point::new(x, 1)));
+            assert_eq!(out.trace.len(), 1);
+            assert!(out.message.starts_with(&format!("Followed the corridor 1 cell(s) to ({x},1). Around you: ")));
+        }
+        let out = g.walk_up_to(Dir::Right, max);
+        assert_eq!((out.result, out.cells), (WalkResult::Exit, 1));
+        assert_eq!(g.stats().steps, 4);
+    }
 
     #[test]
     fn rounds_like_python() {

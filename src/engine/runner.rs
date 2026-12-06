@@ -15,7 +15,7 @@ use crate::config::GuardMode;
 use crate::llm::{ChatMessage, ChatRequest, Decision};
 use crate::maze::labels::guide;
 use crate::maze::teacher::expert_action;
-use crate::maze::{Dir, Trace, WalkResult, text};
+use crate::maze::{Dir, Trace, WalkMode, WalkResult, text};
 use crate::state::AppState;
 use crate::store::models::LlmCallDoc;
 
@@ -25,6 +25,16 @@ pub const STEPS_PER_ROUND: u32 = 16;
 pub const MAX_IDLE_ROUNDS: u32 = 3;
 /// Model calls per game (safety net) before the game ends `limit`.
 pub const MAX_MODEL_CALLS: u32 = 200;
+/// The same in cell mode (`/start-step`): one call per cell. A forest map
+/// has about 140 path cells; searching all of it takes about 280 steps.
+pub const MAX_MODEL_CALLS_CELL: u32 = 600;
+
+pub fn max_model_calls(walk: WalkMode) -> u32 {
+    match walk {
+        WalkMode::Corridor => MAX_MODEL_CALLS,
+        WalkMode::Cell => MAX_MODEL_CALLS_CELL,
+    }
+}
 /// Refusals or bumps in a row (guard `refuse`) before a fresh round.
 const MAX_BAD_IN_A_ROW: u32 = 2;
 /// Pause before retrying a failed model call.
@@ -76,7 +86,12 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
         return r;
     }
     let cfg = &app.config;
-    h.emit("start", json!({ "round": 1 }));
+    let walk = h.with_state(|s| s.walk);
+    let max_calls = max_model_calls(walk);
+    match walk {
+        WalkMode::Corridor => h.emit("start", json!({ "round": 1 })),
+        WalkMode::Cell => h.emit("start", json!({ "round": 1, "walk": walk })),
+    };
 
     let mut calls: u32 = 0;
     let mut idle_rounds = 0;
@@ -101,7 +116,7 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
             if let Some(r) = stop_requested(&stop) {
                 return r;
             }
-            if calls >= MAX_MODEL_CALLS {
+            if calls >= max_calls {
                 return EndReason::Limit;
             }
             calls += 1;
@@ -195,7 +210,7 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
             }
 
             emit_thought(h, calls, &decision.content);
-            let outcome = h.with_state(|s| s.game.walk(dir));
+            let outcome = h.with_state(|s| s.game.walk_up_to(dir, walk.max_cells()));
             for t in &outcome.trace {
                 match t {
                     Trace::Step { pos, t_ms, revealed } => {

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::events::{EventLog, GameEvent};
 use crate::error::ApiError;
-use crate::maze::{MazeGame, MazeMap};
+use crate::maze::{MazeGame, MazeMap, WalkMode};
 use crate::store::Store;
 use crate::store::models::{EventDoc, GameDoc, LlmDoc, MapDoc, SessionOp, StateDoc, StatsDoc};
 
@@ -91,6 +91,8 @@ pub struct GameState {
     pub status: Status,
     pub reason: Option<EndReason>,
     pub game: MazeGame,
+    /// How far one model call walks; chosen at start.
+    pub walk: WalkMode,
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
     pub model_calls: u32,
@@ -140,6 +142,7 @@ impl GameHandle {
                 status: Status::Ready,
                 reason: None,
                 game: MazeGame::new(map),
+                walk: WalkMode::Corridor,
                 started_at: None,
                 ended_at: None,
                 model_calls: 0,
@@ -293,6 +296,7 @@ impl GameHandle {
         json!({
             "game_id": self.id,
             "status": s.status.as_str(),
+            "walk": s.walk,
             "level": g.map.level,
             "difficulty": g.map.difficulty,
             "width": g.map.width,
@@ -322,6 +326,7 @@ impl GameHandle {
             level: g.map.level.as_str().to_string(),
             status: s.status.as_str().to_string(),
             reason: s.reason.map(|r| r.as_str().to_string()),
+            walk: s.walk.as_str().to_string(),
             created_at: bson::DateTime::from_chrono(self.created_at),
             started_at: s.started_at.map(bson::DateTime::from_chrono),
             ended_at: s.ended_at.map(bson::DateTime::from_chrono),
@@ -387,6 +392,7 @@ pub fn snapshot_from_doc(doc: &GameDoc) -> Value {
     json!({
         "game_id": doc.id,
         "status": doc.status,
+        "walk": doc.walk,
         "level": doc.level,
         "difficulty": doc.map.difficulty,
         "width": doc.map.width,
@@ -469,9 +475,15 @@ impl Registry {
         Ok(())
     }
 
-    /// Moves a ready game to `queued` if the limits allow it (only queued and
-    /// running games count here).
-    pub fn start_checked(&self, handle: &GameHandle, max_total: usize, max_per_session: usize) -> Result<(), ApiError> {
+    /// Moves a ready game to `queued` with the given walk mode, if the limits
+    /// allow it (only queued and running games count here).
+    pub fn start_checked(
+        &self,
+        handle: &GameHandle,
+        walk: WalkMode,
+        max_total: usize,
+        max_per_session: usize,
+    ) -> Result<(), ApiError> {
         let games = self.games.write().unwrap_or_else(|e| e.into_inner());
         let playing: Vec<_> = games
             .values()
@@ -491,6 +503,7 @@ impl Registry {
                 )));
             }
             s.status = Status::Queued;
+            s.walk = walk;
             s.started_at = Some(Utc::now());
             Ok(())
         })?;

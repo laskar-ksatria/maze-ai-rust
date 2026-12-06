@@ -40,6 +40,7 @@ cargo fmt --check
   cargo test --test live_model -- --ignored --nocapture --test-threads=1
   ```
 
+  `LIVE_WALK=cell` plays through `/start-step` (the model decides every cell).
   It checks the server setup (alias, 2 slots, thinking off, prompt rendered as in
   training, prefix cache reused between turns), then plays `LIVE_GAMES` (default 4)
   games at once over HTTP + SSE. Every game must end with `exit` or `limit`, with no

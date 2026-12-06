@@ -7,7 +7,8 @@
 //!
 //! `LLM_BASE_URL` (default `http://127.0.0.1:4010/v1`), `LLM_MODEL`,
 //! `LLM_API_KEY` (if the server has one), `LIVE_GAMES` (default 4),
-//! `LIVE_DIFFICULTY` (`normal` or `hard`, default `normal`).
+//! `LIVE_DIFFICULTY` (`normal` or `hard`, default `normal`),
+//! `LIVE_WALK` (`corridor` = `/start`, `cell` = `/start-step`, default `corridor`).
 //! One test at a time: the prefix-cache check needs the slots to itself.
 
 mod common;
@@ -210,7 +211,12 @@ async fn full_games_over_http_and_sse() {
     }
 
     let t0 = Instant::now();
-    let results = join_all((0..games).map(|_| play_one(&srv))).await;
+    let cell = match env("LIVE_WALK", "corridor").as_str() {
+        "corridor" => false,
+        "cell" => true,
+        other => panic!("LIVE_WALK: corridor or cell, not {other}"),
+    };
+    let results = join_all((0..games).map(|_| play_one(&srv, cell))).await;
     let wall_ms = t0.elapsed().as_millis();
 
     let mut calls: Vec<LlmCallDoc> = srv
@@ -298,15 +304,20 @@ async fn full_games_over_http_and_sse() {
     }
 }
 
-/// Plays one game the way the frontend does: create, open the stream, start.
-async fn play_one(srv: &common::TestServer) -> (String, Vec<common::SseEvent>) {
+/// Plays one game the way the frontend does: create, open the stream, start
+/// (`start-step` when `cell`).
+async fn play_one(srv: &common::TestServer, cell: bool) -> (String, Vec<common::SseEvent>) {
     let session = Uuid::new_v4();
     let snap = srv.create(session).await;
     let id = snap["game_id"].as_str().unwrap().to_string();
     let mut stream = srv.stream(&id, None).await;
     let first = stream.next().await.unwrap();
     assert_eq!(first.event, "snapshot");
-    srv.start_game(session, &id).await;
+    if cell {
+        srv.start_game_step(session, &id).await;
+    } else {
+        srv.start_game(session, &id).await;
+    }
     let mut events = vec![first];
     events.extend(stream.collect().await);
     assert_eq!(events.last().unwrap().event, "end", "stream closed before end");
