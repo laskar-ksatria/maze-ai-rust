@@ -10,8 +10,10 @@ use serde_json::Value;
 use tokio::sync::{Notify, Semaphore};
 
 use crate::config::{Config, LlmMode};
-use crate::engine::{EndReason, Registry, Status};
+use crate::engine::farm_registry::FarmStop;
+use crate::engine::{EndReason, FarmModule, Registry, Status, farm_runner};
 use crate::llm::LlmClient;
+use crate::llm::client::llm_health_url;
 use crate::store::Store;
 use crate::util::RateLimiter;
 
@@ -84,13 +86,21 @@ pub struct App {
     pub create_limiter: RateLimiter,
     pub visit_limiter: RateLimiter,
     pub shutting_down: AtomicBool,
-    /// Game loops still running, and a signal when the last one ends.
+    /// `None` when `FARM_ENABLED=false`.
+    pub farm: Option<FarmModule>,
+    /// Game and farm loops still running, and a signal when the last one ends.
     pub runners: AtomicUsize,
     pub runners_done: Notify,
 }
 
 impl App {
-    pub fn new(config: Config, prompts: Prompts, llm: Arc<dyn LlmClient>, store: Store) -> AppState {
+    pub fn new(
+        config: Config,
+        prompts: Prompts,
+        llm: Arc<dyn LlmClient>,
+        store: Store,
+        farm: Option<FarmModule>,
+    ) -> AppState {
         let mock = config.llm_mode == LlmMode::Mock;
         Arc::new(App {
             llm_sem: Arc::new(Semaphore::new(config.llm_max_concurrency)),
@@ -106,6 +116,7 @@ impl App {
             mongo_up: AtomicBool::new(false),
             metrics: Metrics::default(),
             shutting_down: AtomicBool::new(false),
+            farm,
             runners: AtomicUsize::new(0),
             runners_done: Notify::new(),
         })
@@ -116,16 +127,11 @@ impl App {
     }
 }
 
-/// llama-server's `/health`, derived from `LLM_BASE_URL` (`…/v1` -> `…/health`).
-pub fn llm_health_url(base_url: &str) -> String {
-    let base = base_url.trim_end_matches('/');
-    let base = base.strip_suffix("/v1").unwrap_or(base);
-    format!("{base}/health")
-}
-
 /// Starts the background tasks: model and Mongo health every 10 s, the
-/// janitor every second, and the metrics log every minute.
+/// janitor every second, the metrics log every minute, and the shared farm.
 pub fn spawn_background(app: &AppState) {
+    farm_runner::boot(app);
+
     if app.config.llm_mode == LlmMode::Http {
         let app = app.clone();
         tokio::spawn(async move {
@@ -249,8 +255,8 @@ fn log_metrics(app: &App) {
     );
 }
 
-/// SIGTERM: refuse new games, end every active game with `interrupted`,
-/// wait for the loops (max 5 s), then flush Mongo (max 3 s).
+/// SIGTERM: refuse new games, end every active game with `interrupted`, save
+/// the farms, wait for the loops (max 5 s), then flush Mongo (max 3 s).
 pub async fn shutdown(app: &AppState) {
     app.shutting_down.store(true, Ordering::SeqCst);
     for h in app.registry.all() {
@@ -261,6 +267,9 @@ pub async fn shutdown(app: &AppState) {
             Status::Queued | Status::Running => h.request_stop(EndReason::Interrupted),
             _ => {}
         }
+    }
+    for farm in app.farm.iter().flat_map(FarmModule::all) {
+        farm.request_stop(FarmStop::Shutdown);
     }
     let wait = async {
         loop {
@@ -274,19 +283,7 @@ pub async fn shutdown(app: &AppState) {
         }
     };
     if tokio::time::timeout(Duration::from_secs(5), wait).await.is_err() {
-        tracing::warn!("some game loops did not stop in time");
+        tracing::warn!("some loops did not stop in time");
     }
     app.store.flush(Duration::from_secs(3)).await;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::llm_health_url;
-
-    #[test]
-    fn health_url() {
-        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1"), "http://127.0.0.1:4010/health");
-        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1/"), "http://127.0.0.1:4010/health");
-        assert_eq!(llm_health_url("http://host:4010"), "http://host:4010/health");
-    }
 }

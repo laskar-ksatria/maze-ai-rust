@@ -5,6 +5,7 @@
 pub mod config;
 pub mod engine;
 pub mod error;
+pub mod farm;
 pub mod http;
 pub mod llm;
 pub mod maze;

@@ -99,7 +99,7 @@ pub struct Choice {
     pub finish_reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize, Default)]
 pub struct ResponseMessage {
     #[serde(default)]
     pub content: Option<String>,
@@ -107,13 +107,16 @@ pub struct ResponseMessage {
     pub tool_calls: Option<Vec<ResponseToolCall>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct ResponseToolCall {
     pub function: ResponseFunction,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct ResponseFunction {
     #[serde(default)]
     pub name: String,
+    /// JSON text (the OpenAI format) or an object. The maze moves have none.
+    #[serde(default)]
+    pub arguments: Value,
 }

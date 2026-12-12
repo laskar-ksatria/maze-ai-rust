@@ -30,6 +30,9 @@ pub enum WriteOp {
     Event(EventDoc),
     LlmCall(Box<LlmCallDoc>),
     Session(SessionOp),
+    Farm(Box<FarmInstanceDoc>),
+    FarmDecision(Box<FarmDecisionDoc>),
+    FarmDay(Box<FarmDayDoc>),
     Flush(oneshot::Sender<()>),
 }
 
@@ -122,6 +125,18 @@ impl Store {
         self.enqueue(WriteOp::Session(op));
     }
 
+    pub fn save_farm(&self, doc: FarmInstanceDoc) {
+        self.enqueue(WriteOp::Farm(Box::new(doc)));
+    }
+
+    pub fn save_farm_decision(&self, doc: FarmDecisionDoc) {
+        self.enqueue(WriteOp::FarmDecision(Box::new(doc)));
+    }
+
+    pub fn save_farm_day(&self, doc: FarmDayDoc) {
+        self.enqueue(WriteOp::FarmDay(Box::new(doc)));
+    }
+
     /// Waits (at most `timeout`) until everything queued so far was attempted.
     pub async fn flush(&self, timeout: Duration) {
         let Some(tx) = &self.inner.tx else { return };
@@ -151,6 +166,11 @@ impl Store {
     pub async fn find_game(&self, id: &str) -> Result<Option<GameDoc>, MongoError> {
         let Some(db) = self.db() else { return Ok(None) };
         db.collection::<GameDoc>(GAMES).find_one(doc! { "_id": id }).await
+    }
+
+    pub async fn find_farm(&self, id: &str) -> Result<Option<FarmInstanceDoc>, MongoError> {
+        let Some(db) = self.db() else { return Ok(None) };
+        db.collection::<FarmInstanceDoc>(FARM_INSTANCES).find_one(doc! { "_id": id }).await
     }
 
     pub async fn list_games(&self, session_id: &str, limit: i64) -> Result<Vec<GameDoc>, MongoError> {
@@ -340,7 +360,8 @@ fn only_duplicates(e: &MongoError) -> bool {
 }
 
 /// Indexes (idempotent) and games left `ready`/`queued`/`running` by a previous
-/// run, which become `ended` with reason `interrupted`.
+/// run, which become `ended` with reason `interrupted`. The same for farms of
+/// single sessions; the shared farm continues instead.
 async fn init(db: &Database, ttl_days: u32, boot: ChronoDateTime<Utc>) -> Result<u64, MongoError> {
     let ttl = Duration::from_secs(ttl_days as u64 * 86_400);
     ensure_index(db, SESSIONS, doc! { "last_seen_at": 1 }, Some(Duration::from_secs(SESSION_TTL_DAYS * 86_400)), false)
@@ -352,6 +373,20 @@ async fn init(db: &Database, ttl_days: u32, boot: ChronoDateTime<Utc>) -> Result
     ensure_index(db, EVENTS, doc! { "ts": 1 }, Some(ttl), false).await?;
     ensure_index(db, LLM_CALLS, doc! { "game_id": 1, "call": 1 }, None, false).await?;
     ensure_index(db, LLM_CALLS, doc! { "ts": 1 }, Some(ttl), false).await?;
+    ensure_index(db, FARM_DECISIONS, doc! { "farm_id": 1, "ts": -1 }, None, false).await?;
+    ensure_index(db, FARM_DECISIONS, doc! { "ts": 1 }, Some(ttl), false).await?;
+    ensure_index(db, FARM_DAYS, doc! { "farm_id": 1, "ended_at": -1 }, None, false).await?;
+
+    db.collection::<Document>(FARM_INSTANCES)
+        .update_many(
+            doc! {
+                "mode": "per_session",
+                "status": { "$in": ["running", "paused"] },
+                "created_at": { "$lt": bson_now(boot) },
+            },
+            doc! { "$set": { "status": "interrupted", "updated_at": bson_now(Utc::now()) } },
+        )
+        .await?;
 
     let res = db
         .collection::<Document>(GAMES)
@@ -398,6 +433,9 @@ struct Writer {
     sessions: Vec<SessionOp>,
     events: Vec<EventDoc>,
     llm_calls: Vec<LlmCallDoc>,
+    farms: HashMap<String, FarmInstanceDoc>,
+    farm_decisions: Vec<FarmDecisionDoc>,
+    farm_days: Vec<FarmDayDoc>,
     failing: bool,
 }
 
@@ -409,6 +447,9 @@ impl Writer {
             sessions: Vec::new(),
             events: Vec::new(),
             llm_calls: Vec::new(),
+            farms: HashMap::new(),
+            farm_decisions: Vec::new(),
+            farm_days: Vec::new(),
             failing: false,
         }
     }
@@ -447,14 +488,28 @@ impl Writer {
             WriteOp::Event(doc) => self.events.push(doc),
             WriteOp::LlmCall(doc) => self.llm_calls.push(*doc),
             WriteOp::Session(op) => self.sessions.push(op),
+            WriteOp::Farm(doc) => {
+                self.farms.insert(doc.id.clone(), *doc);
+            }
+            WriteOp::FarmDecision(doc) => self.farm_decisions.push(*doc),
+            WriteOp::FarmDay(doc) => self.farm_days.push(*doc),
             WriteOp::Flush(_) => {}
         }
-        let pending = self.events.len() + self.llm_calls.len() + self.sessions.len() + self.games.len();
+        let pending = self.events.len()
+            + self.llm_calls.len()
+            + self.sessions.len()
+            + self.games.len()
+            + self.farm_decisions.len()
+            + self.farm_days.len();
         if pending > MAX_PENDING {
             let drop_n = (pending - MAX_PENDING).min(self.events.len());
             self.events.drain(..drop_n);
-            if pending - drop_n > MAX_PENDING && !self.llm_calls.is_empty() {
-                self.llm_calls.remove(0);
+            if pending - drop_n > MAX_PENDING {
+                if !self.llm_calls.is_empty() {
+                    self.llm_calls.remove(0);
+                } else if !self.farm_decisions.is_empty() {
+                    self.farm_decisions.remove(0);
+                }
             }
         }
     }
@@ -501,29 +556,19 @@ impl Writer {
             }
         }
 
-        if !self.events.is_empty() {
-            let batch = std::mem::take(&mut self.events);
-            let res = self.db.collection::<EventDoc>(EVENTS).insert_many(&batch).ordered(false).await;
-            if let Err(e) = res
-                && !only_duplicates(&e)
-            {
+        let farms: Vec<FarmInstanceDoc> = self.farms.drain().map(|(_, d)| d).collect();
+        let coll = self.db.collection::<FarmInstanceDoc>(FARM_INSTANCES);
+        for doc in farms {
+            if let Err(e) = coll.replace_one(doc! { "_id": &doc.id }, &doc).upsert(true).await {
                 errors.push(short(&e));
-                let newer = std::mem::replace(&mut self.events, batch);
-                self.events.extend(newer);
+                self.farms.entry(doc.id.clone()).or_insert(doc);
             }
         }
 
-        if !self.llm_calls.is_empty() {
-            let batch = std::mem::take(&mut self.llm_calls);
-            let res = self.db.collection::<LlmCallDoc>(LLM_CALLS).insert_many(&batch).ordered(false).await;
-            if let Err(e) = res
-                && !only_duplicates(&e)
-            {
-                errors.push(short(&e));
-                let newer = std::mem::replace(&mut self.llm_calls, batch);
-                self.llm_calls.extend(newer);
-            }
-        }
+        insert_batch(&self.db, EVENTS, &mut self.events, &mut errors).await;
+        insert_batch(&self.db, LLM_CALLS, &mut self.llm_calls, &mut errors).await;
+        insert_batch(&self.db, FARM_DECISIONS, &mut self.farm_decisions, &mut errors).await;
+        insert_batch(&self.db, FARM_DAYS, &mut self.farm_days, &mut errors).await;
 
         if errors.is_empty() {
             if self.failing {
@@ -536,5 +581,21 @@ impl Writer {
             }
             self.failing = true;
         }
+    }
+}
+
+/// Inserts everything in `docs`; what could not be written stays there.
+async fn insert_batch<T: Serialize + Send + Sync>(
+    db: &Database,
+    coll: &str,
+    docs: &mut Vec<T>,
+    errors: &mut Vec<String>,
+) {
+    if docs.is_empty() {
+        return;
+    }
+    match db.collection::<T>(coll).insert_many(docs.iter()).ordered(false).await {
+        Err(e) if !only_duplicates(&e) => errors.push(short(&e)),
+        _ => docs.clear(),
     }
 }

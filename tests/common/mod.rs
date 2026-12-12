@@ -10,8 +10,10 @@ use std::time::Duration;
 use axum::body::Bytes;
 use futures_util::{Stream, StreamExt};
 use pixel_maze_backend::config::Config;
+use pixel_maze_backend::engine::FarmModule;
+use pixel_maze_backend::farm::prompt::FarmSpec;
 use pixel_maze_backend::http::router;
-use pixel_maze_backend::llm::{LlmClient, MockLlm};
+use pixel_maze_backend::llm::{ChatModel, LlmClient, MockLlm};
 use pixel_maze_backend::state::{self, App, AppState, Prompts};
 use pixel_maze_backend::store::{Store, WriteOp};
 use serde_json::Value;
@@ -33,7 +35,25 @@ pub async fn start(config: Config) -> TestServer {
 pub async fn start_with_llm(config: Config, llm: Arc<dyn LlmClient>) -> TestServer {
     let (tx, rx) = mpsc::channel(200_000);
     let prompts = Prompts::load(&config.prompt_dir).unwrap();
-    let app = App::new(config, prompts, llm, Store::with_sender(tx));
+    let farm = config.farm.enabled.then(|| farm_module(&config, None));
+    start_app(App::new(config, prompts, llm, Store::with_sender(tx), farm), rx).await
+}
+
+/// `llm`: who decides on the farm; `None` = the teacher (mock).
+pub fn farm_module(config: &Config, llm: Option<Arc<dyn ChatModel>>) -> FarmModule {
+    FarmModule::new(&config.farm, FarmSpec::load(&config.farm.spec_path).unwrap(), llm)
+}
+
+/// The farm only, decided by `llm` (or the teacher).
+pub async fn start_farm(config: Config, llm: Option<Arc<dyn ChatModel>>) -> TestServer {
+    let (tx, rx) = mpsc::channel(200_000);
+    let prompts = Prompts::load(&config.prompt_dir).unwrap();
+    let maze = Arc::new(MockLlm::new(config.mock_delay, config.mock_error_rate));
+    let farm = farm_module(&config, llm);
+    start_app(App::new(config, prompts, maze, Store::with_sender(tx), Some(farm)), rx).await
+}
+
+async fn start_app(app: AppState, rx: mpsc::Receiver<WriteOp>) -> TestServer {
     state::spawn_background(&app);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -81,7 +101,15 @@ impl TestServer {
 
     /// SSE with the key in the query string, like `EventSource` does.
     pub async fn stream(&self, id: &str, last_event_id: Option<u64>) -> SseClient {
-        let mut req = self.client.get(format!("{}/api/games/{id}/stream?api_key={}", self.base, self.key()));
+        self.sse(&format!("/api/games/{id}/stream"), last_event_id).await
+    }
+
+    pub async fn farm_stream(&self, id: &str, last_event_id: Option<u64>) -> SseClient {
+        self.sse(&format!("/api/farms/{id}/stream"), last_event_id).await
+    }
+
+    async fn sse(&self, path: &str, last_event_id: Option<u64>) -> SseClient {
+        let mut req = self.client.get(format!("{}{path}?api_key={}", self.base, self.key()));
         if let Some(l) = last_event_id {
             req = req.header("last-event-id", l.to_string());
         }

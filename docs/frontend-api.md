@@ -3,6 +3,7 @@
 > Versi 1 · 1 Desember 2026
 > Untuk: `maze-ai-web` (Next.js di Vercel). Backend: Rust (`pixel-maze-backend`).
 > Spesifikasi lengkap backend ada di [`requirement.md`](./requirement.md). Dokumen ini hanya berisi yang perlu diketahui frontend.
+> Modul Kebun punya panduan sendiri: [`frontend-farm-api.md`](./frontend-farm-api.md).
 
 ---
 
@@ -395,8 +396,8 @@ Saran tampilan: `429`/`503` → toast "coba lagi sebentar"; game berstatus `expi
 Tanpa API key. Untuk banner "server/AI sedang tidak tersedia".
 
 ```json
-200 {"status": "ok", "llm": "up", "mongo": "up", "mode": "http"}
-503 {"status": "degraded", "llm": "down", "mongo": "up", "mode": "http"}
+200 {"status": "ok", "llm": "up", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http"}
+503 {"status": "degraded", "llm": "down", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http"}
 ```
 
 `mode: "mock"` berarti backend memakai guru bawaan, bukan model sungguhan (untuk development).

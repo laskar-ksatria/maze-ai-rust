@@ -1,0 +1,190 @@
+{
+ "system_prompt": "You are a farm robot on a fixed 24x15 farm. x grows to the right, y grows down.\nEach turn you get the robot position, its inventory, the time and the needs sorted by urgency.\nCall exactly one tool. Rules, in order:\n- If it is time to go home, call sleep.\n- If the basket is full (6/6), call deposit.\n- Otherwise take need 1. If it needs water and water is 0, call refill_water first. If it needs feed and feed is 0, call deposit first.\n- If there are no needs: deposit if the basket is not empty, refill_water if the water is not full, otherwise wait.\nThe route goes from the robot to the cell next to the target: comma-separated \"direction count\" parts with directions up, down, left, right. Use the shortest route with the fewest turns. Use an empty route if the robot is already next to the target.\nWrite one short sentence, then call the tool.",
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "water",
+    "description": "Walk the route to the cell next to the dry crop at (x,y), then water it. Needs at least 1 water.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "integer",
+       "description": "Column of the target"
+      },
+      "y": {
+       "type": "integer",
+       "description": "Row of the target"
+      },
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "sow",
+    "description": "Walk the route to the cell next to the empty soil at (x,y), then plant a seed.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "integer",
+       "description": "Column of the target"
+      },
+      "y": {
+       "type": "integer",
+       "description": "Row of the target"
+      },
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "harvest",
+    "description": "Walk the route to the cell next to the ripe crop at (x,y), then harvest it. The basket must not be full.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "integer",
+       "description": "Column of the target"
+      },
+      "y": {
+       "type": "integer",
+       "description": "Row of the target"
+      },
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "feed",
+    "description": "Walk the route to the cell next to the chicken trough (14,5), cow trough (20,5) or fish pond (17,11), then feed the animals. Needs at least 1 feed.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "x": {
+       "type": "integer",
+       "description": "Column of the target"
+      },
+      "y": {
+       "type": "integer",
+       "description": "Row of the target"
+      },
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "refill_water",
+    "description": "Walk the route to the well (6,2), then fill the water tank.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "deposit",
+    "description": "Walk the route to the barn door (2,3), store the harvest and refill the feed.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "sleep",
+    "description": "Walk the route to the house door (9,3), then go inside and sleep until morning.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "route": {
+       "type": "string",
+       "description": "Example: \"right 3, down 1\". Empty if already next to the target."
+      }
+     },
+     "required": [
+      "route"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "wait",
+    "description": "Nothing needs to be done. Stay idle for a moment.",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  }
+ ]
+}

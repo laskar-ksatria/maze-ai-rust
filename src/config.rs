@@ -33,6 +33,113 @@ pub enum GuardMode {
     Override,
 }
 
+/// `shared`: one farm (`main`) for every viewer. `per_session`: each session
+/// makes its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FarmMode {
+    Shared,
+    PerSession,
+}
+
+impl FarmMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FarmMode::Shared => "shared",
+            FarmMode::PerSession => "per_session",
+        }
+    }
+}
+
+/// The farm module (`FARM_*`).
+#[derive(Clone, Debug)]
+pub struct FarmConfig {
+    pub enabled: bool,
+    pub mode: FarmMode,
+    pub llm_mode: LlmMode,
+    pub llm_base_url: String,
+    pub llm_model: String,
+    /// HTTP limit of one call.
+    pub llm_timeout: Duration,
+    /// How long the robot waits before the teacher decides instead.
+    pub decision_deadline: Duration,
+    pub llm_max_concurrency: usize,
+    pub llm_max_tokens: u32,
+    pub spec_path: PathBuf,
+    /// Real time per tick. Always `FARM_TICK` (farm time = real time, the same
+    /// for every viewer); only tests make it shorter.
+    pub tick_every: Duration,
+    pub pause_when_idle: bool,
+    /// Without viewers for this long the farm pauses. Always `FARM_IDLE`; only
+    /// tests make it shorter.
+    pub idle_after: Duration,
+    /// `per_session` only.
+    pub max_instances: usize,
+    /// How often the farm is saved to Mongo.
+    pub snapshot_every: Duration,
+    pub store_decisions: bool,
+    /// `X-Admin-Key` for resetting the shared farm. `None` = reset is off.
+    pub admin_key: Option<String>,
+}
+
+impl FarmConfig {
+    fn from_env() -> Result<FarmConfig, String> {
+        let at_least_one = |key: &str, default: &str| match parse::<usize>(key, default)? {
+            0 => Err(format!("{key} must be at least 1")),
+            n => Ok(n),
+        };
+        Ok(FarmConfig {
+            enabled: parse_bool("FARM_ENABLED", true)?,
+            mode: match opt("FARM_MODE", "shared").as_str() {
+                "shared" => FarmMode::Shared,
+                "per_session" => FarmMode::PerSession,
+                other => return Err(format!("FARM_MODE must be shared or per_session, got {other:?}")),
+            },
+            llm_mode: llm_mode("FARM_LLM_MODE")?,
+            llm_base_url: opt("FARM_LLM_BASE_URL", "http://127.0.0.1:4011/v1").trim_end_matches('/').to_string(),
+            llm_model: opt("FARM_LLM_MODEL", "farm-lfm2.5-350m"),
+            llm_timeout: Duration::from_millis(parse("FARM_LLM_TIMEOUT_MS", "8000")?),
+            decision_deadline: Duration::from_millis(parse("FARM_DECISION_DEADLINE_MS", "5000")?),
+            llm_max_concurrency: at_least_one("FARM_LLM_MAX_CONCURRENCY", "2")?,
+            llm_max_tokens: parse("FARM_LLM_MAX_TOKENS", "96")?,
+            spec_path: PathBuf::from(opt("FARM_SPEC_PATH", "./prompts/farm/spec.json")),
+            tick_every: FARM_TICK,
+            pause_when_idle: parse_bool("FARM_PAUSE_WHEN_IDLE", true)?,
+            idle_after: FARM_IDLE,
+            max_instances: at_least_one("FARM_MAX_INSTANCES", "10")?,
+            snapshot_every: Duration::from_secs(at_least_one("FARM_SNAPSHOT_SEC", "30")? as u64),
+            store_decisions: parse_bool("FARM_STORE_DECISIONS", true)?,
+            admin_key: Some(opt("ADMIN_KEY", "")).filter(|k| !k.is_empty()),
+        })
+    }
+
+    /// Defaults for tests: off, teacher only.
+    pub fn for_tests() -> FarmConfig {
+        FarmConfig {
+            enabled: false,
+            mode: FarmMode::Shared,
+            llm_mode: LlmMode::Mock,
+            llm_base_url: "http://127.0.0.1:4011/v1".into(),
+            llm_model: "farm-lfm2.5-350m".into(),
+            llm_timeout: Duration::from_secs(8),
+            decision_deadline: Duration::from_secs(5),
+            llm_max_concurrency: 2,
+            llm_max_tokens: 96,
+            spec_path: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/prompts/farm/spec.json")),
+            tick_every: FARM_TICK,
+            pause_when_idle: true,
+            idle_after: FARM_IDLE,
+            max_instances: 10,
+            snapshot_every: Duration::from_secs(30),
+            store_decisions: true,
+            admin_key: None,
+        }
+    }
+}
+
+/// One tick is 40 ms of farm time (`farm::world::TICK_MS`).
+const FARM_TICK: Duration = Duration::from_millis(40);
+const FARM_IDLE: Duration = Duration::from_secs(30);
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub mongodb_uri: String,
@@ -71,6 +178,7 @@ pub struct Config {
     pub ip_hash_salt: String,
     /// Offset from UTC used to cut days in the visit statistics (WIB = 7).
     pub visit_utc_offset_hours: i32,
+    pub farm: FarmConfig,
 }
 
 impl Config {
@@ -100,11 +208,7 @@ impl Config {
             api_key,
             bind_addr: parse("BIND_ADDR", "127.0.0.1:8080")?,
             cors_origins,
-            llm_mode: match opt("LLM_MODE", "http").as_str() {
-                "http" => LlmMode::Http,
-                "mock" => LlmMode::Mock,
-                other => return Err(format!("LLM_MODE must be http or mock, got {other:?}")),
-            },
+            llm_mode: llm_mode("LLM_MODE")?,
             llm_base_url: opt("LLM_BASE_URL", "http://127.0.0.1:4010/v1").trim_end_matches('/').to_string(),
             llm_model: opt("LLM_MODEL", "maze-qwen3.5-0.8b"),
             llm_api_key: Some(opt("LLM_API_KEY", "")).filter(|k| !k.is_empty()),
@@ -141,6 +245,7 @@ impl Config {
             },
             ip_hash_salt: opt("IP_HASH_SALT", ""),
             visit_utc_offset_hours,
+            farm: FarmConfig::from_env()?,
         })
     }
 
@@ -175,6 +280,7 @@ impl Config {
             data_purge_after: None,
             ip_hash_salt: "test".into(),
             visit_utc_offset_hours: 7,
+            farm: FarmConfig::for_tests(),
         }
     }
 }
@@ -201,6 +307,14 @@ pub fn parse_origins(raw: &str) -> Result<Vec<HeaderValue>, String> {
         return Err("CORS_ORIGINS must list at least one origin".into());
     }
     Ok(origins)
+}
+
+fn llm_mode(key: &str) -> Result<LlmMode, String> {
+    match opt(key, "http").as_str() {
+        "http" => Ok(LlmMode::Http),
+        "mock" => Ok(LlmMode::Mock),
+        other => Err(format!("{key} must be http or mock, got {other:?}")),
+    }
 }
 
 fn required(key: &str) -> Result<String, String> {

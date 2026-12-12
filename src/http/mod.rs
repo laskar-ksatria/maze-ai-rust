@@ -2,6 +2,7 @@
 //! (it only says up/down, for monitors and the reverse proxy).
 
 pub mod auth;
+pub mod farm;
 pub mod games;
 pub mod health;
 pub mod stream;
@@ -33,6 +34,11 @@ pub fn router(app: AppState) -> Router {
         .route("/games/{id}/start-step", post(games::start_step))
         .route("/games/{id}/stop", post(games::stop))
         .route("/games/{id}/stream", get(stream::stream))
+        .route("/farms", post(farm::create).get(farm::list))
+        .route("/farms/{id}", get(farm::get_one))
+        .route("/farms/{id}/stream", get(farm::stream))
+        .route("/farms/{id}/stop", post(farm::stop))
+        .route("/farms/{id}/reset", post(farm::reset))
         .route("/visits", post(visits::record))
         .route("/visits/stats", get(visits::stats))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require_api_key));
@@ -45,6 +51,7 @@ pub fn router(app: AppState) -> Router {
             header::AUTHORIZATION,
             HeaderName::from_static("x-api-key"),
             HeaderName::from_static("x-session-id"),
+            HeaderName::from_static("x-admin-key"),
             HeaderName::from_static("last-event-id"),
         ])
         .max_age(Duration::from_secs(3600));

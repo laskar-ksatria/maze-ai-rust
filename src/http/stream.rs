@@ -29,7 +29,7 @@ use crate::state::AppState;
 
 const PING_EVERY: Duration = Duration::from_secs(15);
 
-type SseItem = Result<Event, Infallible>;
+pub(super) type SseItem = Result<Event, Infallible>;
 
 pub async fn stream(
     State(app): State<AppState>,
@@ -38,33 +38,39 @@ pub async fn stream(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let id = parse_game_id(&id)?;
-    let last_id: Option<u64> = headers
-        .get("last-event-id")
-        .and_then(|v| v.to_str().ok())
-        .or_else(|| query_param(query.as_deref(), "last_event_id"))
-        .and_then(|v| v.trim().parse().ok());
+    let last_id = last_event_id(&headers, query.as_deref());
 
-    let body: std::pin::Pin<Box<dyn Stream<Item = SseItem> + Send>> = match app.registry.get(&id) {
-        Some(handle) => Box::pin(live(handle, last_id)),
+    match app.registry.get(&id) {
+        Some(handle) => Ok(sse_response(live(handle, last_id))),
         None => {
             let events = replay(&app, &id.to_string(), last_id).await?;
-            Box::pin(stream::iter(events.into_iter().map(Ok)))
+            Ok(sse_response(stream::iter(events.into_iter().map(Ok))))
         }
-    };
+    }
+}
 
-    let mut res = Sse::new(body).keep_alive(KeepAlive::new().interval(PING_EVERY).text("ping")).into_response();
+/// The last event a reconnecting viewer saw: the `Last-Event-ID` header, or
+/// `?last_event_id=` for a new `EventSource`.
+pub(super) fn last_event_id(headers: &HeaderMap, query: Option<&str>) -> Option<u64> {
+    let header = headers.get("last-event-id").and_then(|v| v.to_str().ok());
+    header.or_else(|| query_param(query, "last_event_id")).and_then(|v| v.trim().parse().ok())
+}
+
+pub(super) fn sse_response(events: impl Stream<Item = SseItem> + Send + 'static) -> Response {
+    let keep_alive = KeepAlive::new().interval(PING_EVERY).text("ping");
+    let mut res = Sse::new(events).keep_alive(keep_alive).into_response();
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     // Tells nginx not to buffer this response.
     h.insert("x-accel-buffering", HeaderValue::from_static("no"));
-    Ok(res)
+    res
 }
 
 fn snapshot_event(snapshot: &Value) -> Event {
     Event::default().event("snapshot").data(snapshot.to_string())
 }
 
-fn to_sse(e: &GameEvent) -> Event {
+pub(super) fn to_sse(e: &GameEvent) -> Event {
     Event::default().id(e.seq.to_string()).event(e.kind).data(&e.json)
 }
 

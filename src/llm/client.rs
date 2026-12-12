@@ -42,14 +42,27 @@ impl LlmError {
     }
 }
 
+/// The maze player: one direction per call.
 #[async_trait]
 pub trait LlmClient: Send + Sync {
     async fn decide(&self, req: &ChatRequest, game: &MazeGame) -> Result<Decision, LlmError>;
 }
 
+/// A chat model behind an OpenAI-compatible API. The raw answer, for callers
+/// that read it themselves (the farm).
+#[async_trait]
+pub trait ChatModel: Send + Sync {
+    async fn chat(&self, req: &ChatRequest) -> Result<ResponseMessage, LlmError>;
+
+    async fn healthy(&self) -> bool {
+        true
+    }
+}
+
 pub struct HttpLlm {
     client: reqwest::Client,
     url: String,
+    health_url: String,
 }
 
 impl HttpLlm {
@@ -65,13 +78,31 @@ impl HttpLlm {
         }
         let client =
             reqwest::Client::builder().timeout(timeout).default_headers(headers).build().map_err(|e| e.to_string())?;
-        Ok(HttpLlm { client, url: format!("{}/chat/completions", base_url.trim_end_matches('/')) })
+        Ok(HttpLlm {
+            client,
+            url: format!("{}/chat/completions", base_url.trim_end_matches('/')),
+            health_url: llm_health_url(base_url),
+        })
     }
+}
+
+/// llama-server's `/health`, derived from the base URL (`…/v1` -> `…/health`).
+pub fn llm_health_url(base_url: &str) -> String {
+    let base = base_url.trim_end_matches('/');
+    let base = base.strip_suffix("/v1").unwrap_or(base);
+    format!("{base}/health")
 }
 
 #[async_trait]
 impl LlmClient for HttpLlm {
     async fn decide(&self, req: &ChatRequest, _game: &MazeGame) -> Result<Decision, LlmError> {
+        Ok(parse_decision(self.chat(req).await?))
+    }
+}
+
+#[async_trait]
+impl ChatModel for HttpLlm {
+    async fn chat(&self, req: &ChatRequest) -> Result<ResponseMessage, LlmError> {
         let res = self.client.post(&self.url).json(req).send().await.map_err(map_reqwest)?;
         let status = res.status();
         if !status.is_success() {
@@ -82,7 +113,12 @@ impl LlmClient for HttpLlm {
             .await
             .map_err(|e| if e.is_timeout() { LlmError::Timeout } else { LlmError::BadResponse(e.to_string()) })?;
         let choice = body.choices.into_iter().next().ok_or_else(|| LlmError::BadResponse("no choices".into()))?;
-        Ok(parse_decision(choice.message))
+        Ok(choice.message)
+    }
+
+    async fn healthy(&self) -> bool {
+        let req = self.client.get(&self.health_url).timeout(Duration::from_secs(3));
+        matches!(req.send().await, Ok(r) if r.status().is_success())
     }
 }
 
@@ -171,7 +207,12 @@ mod tests {
         ResponseMessage {
             content: content.map(str::to_string),
             tool_calls: Some(
-                tools.iter().map(|n| ResponseToolCall { function: ResponseFunction { name: n.to_string() } }).collect(),
+                tools
+                    .iter()
+                    .map(|n| ResponseToolCall {
+                        function: ResponseFunction { name: n.to_string(), ..Default::default() },
+                    })
+                    .collect(),
             ),
         }
     }
@@ -200,6 +241,13 @@ mod tests {
         let d = parse_decision(msg(Some("I give up."), &["jump"]));
         assert_eq!(d.direction, None);
         assert!(!d.format_fallback);
+    }
+
+    #[test]
+    fn health_url() {
+        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1"), "http://127.0.0.1:4010/health");
+        assert_eq!(llm_health_url("http://127.0.0.1:4010/v1/"), "http://127.0.0.1:4010/health");
+        assert_eq!(llm_health_url("http://host:4010"), "http://host:4010/health");
     }
 
     #[test]

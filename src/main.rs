@@ -4,8 +4,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pixel_maze_backend::config::{Config, LlmMode};
-use pixel_maze_backend::llm::{HttpLlm, LlmClient, MockLlm};
+use pixel_maze_backend::config::{Config, FarmConfig, LlmMode};
+use pixel_maze_backend::engine::FarmModule;
+use pixel_maze_backend::farm::prompt::FarmSpec;
+use pixel_maze_backend::llm::{ChatModel, HttpLlm, LlmClient, MockLlm};
 use pixel_maze_backend::state::{self, App, Prompts};
 use pixel_maze_backend::store::Store;
 use pixel_maze_backend::{http, store};
@@ -28,6 +30,14 @@ async fn main() -> ExitCode {
         Ok(p) => p,
         Err(e) => {
             eprintln!("Prompt error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let farm = match farm_module(&config.farm) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("Farm error: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -66,10 +76,12 @@ async fn main() -> ExitCode {
         level = config.maze_level.as_str(),
         difficulty = config.maze_difficulty.as_str(),
         guard = ?config.maze_guard,
+        farm = if config.farm.enabled { config.farm.mode.as_str() } else { "off" },
+        farm_llm_mode = config.farm.llm_mode.as_str(),
         "maze-api listening"
     );
 
-    let app = App::new(config, prompts, llm, store);
+    let app = App::new(config, prompts, llm, store, farm);
     state::spawn_background(&app);
 
     let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -100,6 +112,19 @@ async fn main() -> ExitCode {
     drop(app);
     let _ = tokio::time::timeout(Duration::from_millis(500), writer).await;
     ExitCode::SUCCESS
+}
+
+/// `None` when the farm is switched off.
+fn farm_module(config: &FarmConfig) -> Result<Option<FarmModule>, String> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let spec = FarmSpec::load(&config.spec_path)?;
+    let llm: Option<Arc<dyn ChatModel>> = match config.llm_mode {
+        LlmMode::Http => Some(Arc::new(HttpLlm::new(&config.llm_base_url, config.llm_timeout, None)?)),
+        LlmMode::Mock => None,
+    };
+    Ok(Some(FarmModule::new(config, spec, llm)))
 }
 
 /// JSON logs in production; readable logs in a terminal.

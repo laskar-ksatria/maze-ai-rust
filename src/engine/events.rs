@@ -20,14 +20,25 @@ pub struct GameEvent {
     pub ts: DateTime<Utc>,
 }
 
-#[derive(Default)]
 pub struct EventLog {
     events: VecDeque<Arc<GameEvent>>,
     last_seq: u64,
     closed: bool,
+    max: usize,
+}
+
+impl Default for EventLog {
+    fn default() -> Self {
+        EventLog::new(0, MAX_BUFFERED_EVENTS)
+    }
 }
 
 impl EventLog {
+    /// Numbers start after `last_seq`; at most `max` events are kept.
+    pub fn new(last_seq: u64, max: usize) -> Self {
+        EventLog { events: VecDeque::new(), last_seq, closed: false, max }
+    }
+
     /// Appends an event. Returns `None` once the log is closed (after `end`).
     pub fn push(&mut self, kind: &'static str, data: Value) -> Option<Arc<GameEvent>> {
         if self.closed {
@@ -36,7 +47,7 @@ impl EventLog {
         self.last_seq += 1;
         let event = Arc::new(GameEvent { seq: self.last_seq, kind, json: data.to_string(), data, ts: Utc::now() });
         self.events.push_back(event.clone());
-        if self.events.len() > MAX_BUFFERED_EVENTS {
+        if self.events.len() > self.max {
             self.events.pop_front();
         }
         Some(event)
@@ -46,6 +57,13 @@ impl EventLog {
     pub fn after(&self, after: u64) -> Vec<Arc<GameEvent>> {
         let skip = self.events.partition_point(|e| e.seq <= after);
         self.events.iter().skip(skip).cloned().collect()
+    }
+
+    /// Whether `after(seq)` is complete: nothing after `seq` was dropped, and
+    /// `seq` is a number of this log.
+    pub fn covers(&self, seq: u64) -> bool {
+        let before_first = self.last_seq - self.events.len() as u64;
+        (before_first..=self.last_seq).contains(&seq)
     }
 
     pub fn last_seq(&self) -> u64 {
@@ -77,5 +95,18 @@ mod tests {
         log.close();
         assert!(log.push("step", json!({})).is_none());
         assert_eq!(log.last_seq(), 5);
+    }
+
+    #[test]
+    fn knows_what_it_still_has() {
+        let mut log = EventLog::new(100, 3);
+        assert!(log.covers(100) && !log.covers(99) && !log.covers(101));
+        for i in 0..5 {
+            log.push("step", json!({ "i": i }));
+        }
+        // 103, 104 and 105 are left.
+        assert_eq!(log.after(0).iter().map(|e| e.seq).collect::<Vec<_>>(), vec![103, 104, 105]);
+        assert!(log.covers(102) && log.covers(105));
+        assert!(!log.covers(101) && !log.covers(106) && !log.covers(0) && !log.covers(u64::MAX));
     }
 }

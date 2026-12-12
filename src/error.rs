@@ -69,6 +69,30 @@ impl ApiError {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "shutting_down", "Server sedang dimatikan, coba lagi sebentar lagi")
     }
 
+    pub fn farm_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "farm_not_found", "Kebun tidak ditemukan")
+    }
+
+    pub fn farm_not_owner() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "not_owner", "Kebun ini milik session lain")
+    }
+
+    pub fn farm_disabled() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "farm_disabled", "Modul kebun sedang dimatikan")
+    }
+
+    pub fn farm_starting() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "farm_starting", "Kebun sedang disiapkan, coba lagi sebentar lagi")
+    }
+
+    pub fn too_many_farms() -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "too_many_farms", "Jumlah kebun sudah penuh, coba lagi nanti")
+    }
+
+    pub fn admin_only() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "admin_only", "Reset kebun bersama butuh X-Admin-Key yang benar")
+    }
+
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", "Endpoint tidak ditemukan")
     }
