@@ -53,7 +53,6 @@ pub enum EndReason {
     Exit,
     Stopped,
     Limit,
-    Error,
     Expired,
     Interrupted,
 }
@@ -64,7 +63,6 @@ impl EndReason {
             EndReason::Exit => "exit",
             EndReason::Stopped => "stopped",
             EndReason::Limit => "limit",
-            EndReason::Error => "error",
             EndReason::Expired => "expired",
             EndReason::Interrupted => "interrupted",
         }
@@ -78,6 +76,7 @@ pub struct LlmStats {
     pub format_fallbacks: u32,
     pub guard_refusals: u32,
     pub overrides: u32,
+    pub teacher_fallbacks: u32,
 }
 
 impl LlmStats {
@@ -356,6 +355,7 @@ impl GameHandle {
                 format_fallbacks: s.llm.format_fallbacks as i64,
                 guard_refusals: s.llm.guard_refusals as i64,
                 overrides: s.llm.overrides as i64,
+                teacher_fallbacks: s.llm.teacher_fallbacks as i64,
             },
             state: Some(StateDoc {
                 pos: g.pos,

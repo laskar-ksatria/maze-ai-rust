@@ -235,7 +235,7 @@ Setiap event punya `id` (nomor urut per game, mulai 1) dan `data` JSON satu bari
 | `bump` | `{"x": 7, "y": 9, "dir": "up", "t_ms": 2180}` | Animasi menabrak dinding (posisi tidak berubah) |
 | `move` | `{"call": 7, "dir": "down", "result": "moved", "cells": 6, "pos": {"x": 5, "y": 5}, "guided": true, "overridden": false}` | Ringkasan satu keputusan, untuk log |
 | `refused` | `{"call": 8, "dir": "left", "reason": "that way is explored, nothing left there"}` | Log: gerakan sia-sia ditolak backend (robot tidak bergerak) |
-| `error` | `{"code": "llm_timeout", "message": "…"}` | Peringatan. Game bisa lanjut (dicoba ulang sekali) |
+| `error` | `{"code": "llm_timeout", "message": "…"}` | Tidak dikirim lagi. Kalau model lambat atau gagal, backend tetap melanjutkan game |
 | `end` | `{"reason": "exit", "stats": {…}, "duration_ms": 41000}` | Layar hasil. Stream ditutup server setelah ini |
 
 Detail field:
@@ -245,7 +245,7 @@ Detail field:
 - `move.result`: `moved`, `wall`, atau `exit`.
 - `move.guided`: `true` kalau robot mengikuti petunjuk `Next:` dari backend.
 - `move.overridden`: `true` kalau backend mengganti gerakan sia-sia dengan pilihan guru (hanya saat `MAZE_GUARD=override`). Tampilkan penanda kecil supaya pemain tahu ada koreksi.
-- `end.reason`: `exit` (berhasil keluar), `stopped` (dihentikan / tidak ada penonton 60 detik), `limit` (AI macet 3 ronde atau 200 panggilan), `error` (model gagal 2× berturut-turut), `interrupted` (server restart).
+- `end.reason`: `exit` (berhasil keluar), `stopped` (dihentikan / tidak ada penonton 60 detik), `limit` (AI macet 3 ronde atau 200 panggilan), `error` (hanya di riwayat game lama), `interrupted` (server restart).
 - `end.duration_ms`: waktu nyata dari start sampai selesai (bukan durasi animasi; itu `stats.game_ms`).
 - Komentar `:ping` dikirim setiap 15 detik supaya koneksi tidak diputus proxy. `EventSource` mengabaikannya.
 

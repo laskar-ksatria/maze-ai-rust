@@ -58,6 +58,7 @@ MongoDB        (MONGODB_URI)
 | `LLM_BASE_URL` | | `http://127.0.0.1:4010/v1` | Base URL API OpenAI-compatible |
 | `LLM_MODEL` | | `maze-qwen3.5-0.8b` | Nilai field `model` di request |
 | `LLM_TIMEOUT_MS` | | `30000` | Batas waktu satu panggilan model |
+| `LLM_DECISION_DEADLINE_MS` | | `5000` | Batas tunggu satu keputusan (termasuk antre slot) sebelum guru bawaan yang memutuskan |
 | `LLM_MAX_TOKENS` | | `128` | `max_tokens` per panggilan |
 | `LLM_MAX_CONCURRENCY` | | `2` | Panggilan model paralel. **Samakan dengan `-np` llama-server** |
 | `MOCK_DELAY_MS` | | `400` | Jeda buatan per panggilan di mode mock |
@@ -502,7 +503,7 @@ Respons yang dibaca:
 ```
 
 - Model dijalankan dengan `llama-server --jinja`, supaya chat template sama dengan saat training.
-- Timeout `LLM_TIMEOUT_MS`. Gagal → coba ulang 1× setelah 500 ms. Gagal lagi → game `error`.
+- Batas tunggu `LLM_DECISION_DEADLINE_MS`, termasuk antre slot. Lewat batas, model mati, atau model gagal → guru (`expert_action`) memutuskan giliran itu dan game lanjut; giliran berikutnya ke model lagi. Event SSE sama persis; sumber keputusan hanya ada di log dan `maze_llm_calls.source` (`model`, `mock`, `teacher_timeout`, `teacher_error`). Untuk training ulang, pakai hanya `source = model`.
 - Semaphore global dengan `LLM_MAX_CONCURRENCY` izin. Game yang menunggu izin mendapat event `queued` / posisi antrean.
 - `GET {host}:4010/health` dicek saat start dan setiap 10 detik. Hasilnya muncul di `/health` backend. Selama model mati, `POST /api/games` menolak dengan `503 llm_unavailable`.
 

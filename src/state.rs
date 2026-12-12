@@ -62,6 +62,8 @@ pub struct Metrics {
     pub overrides: AtomicU64,
     pub format_fallbacks: AtomicU64,
     pub llm_errors: AtomicU64,
+    /// Maze decisions the teacher took over.
+    pub teacher_fallbacks: AtomicU64,
 }
 
 impl Metrics {
@@ -251,6 +253,7 @@ fn log_metrics(app: &App) {
         overrides = m.overrides.swap(0, Ordering::Relaxed),
         format_fallbacks = m.format_fallbacks.swap(0, Ordering::Relaxed),
         llm_errors = m.llm_errors.swap(0, Ordering::Relaxed),
+        teacher_fallbacks = m.teacher_fallbacks.swap(0, Ordering::Relaxed),
         "metrics (last minute)"
     );
 }

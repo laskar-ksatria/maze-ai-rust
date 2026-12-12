@@ -1,21 +1,25 @@
 //! The game loop: one tokio task per game, not tied to any browser
 //! connection. Events go to the game's buffer; viewers come and go.
+//!
+//! When the model is late, down or fails, the teacher decides that call. The
+//! events are the same either way; who decided is only in the log and Mongo.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::time::timeout_at;
 use tracing::Instrument;
 
 use super::guard;
 use super::registry::{EndReason, GameHandle, Status};
-use crate::config::GuardMode;
-use crate::llm::{ChatMessage, ChatRequest, Decision};
+use crate::config::{GuardMode, LlmMode};
+use crate::llm::{ChatMessage, ChatRequest, Decision, LlmError};
 use crate::maze::labels::guide;
-use crate::maze::teacher::expert_action;
-use crate::maze::{Dir, Trace, WalkMode, WalkResult, text};
+use crate::maze::teacher::{expert_action, thought_for};
+use crate::maze::{Dir, MazeGame, Trace, WalkMode, WalkResult, text};
 use crate::state::AppState;
 use crate::store::models::LlmCallDoc;
 
@@ -37,8 +41,32 @@ pub fn max_model_calls(walk: WalkMode) -> u32 {
 }
 /// Refusals or bumps in a row (guard `refuse`) before a fresh round.
 const MAX_BAD_IN_A_ROW: u32 = 2;
-/// Pause before retrying a failed model call.
-const RETRY_AFTER: Duration = Duration::from_millis(500);
+
+/// Who made a decision (`maze_llm_calls.source`). Never sent to the browser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Model,
+    Mock,
+    /// No answer before `LLM_DECISION_DEADLINE_MS`.
+    TeacherTimeout,
+    /// The model is down or its answer was an error.
+    TeacherError,
+}
+
+impl Source {
+    fn as_str(self) -> &'static str {
+        match self {
+            Source::Model => "model",
+            Source::Mock => "mock",
+            Source::TeacherTimeout => "teacher_timeout",
+            Source::TeacherError => "teacher_error",
+        }
+    }
+
+    fn is_teacher(self) -> bool {
+        matches!(self, Source::TeacherTimeout | Source::TeacherError)
+    }
+}
 
 pub fn spawn(app: AppState, handle: Arc<GameHandle>) {
     let span = tracing::info_span!("game", game_id = %handle.id);
@@ -133,7 +161,9 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
                 stream: false,
             };
 
-            let permit = match acquire(app, h, &mut stop).await {
+            let t0 = Instant::now();
+            let deadline = tokio::time::Instant::now() + cfg.llm_decision_deadline;
+            let permit = match acquire(app, h, deadline, &mut stop).await {
                 Ok(p) => p,
                 Err(r) => return r,
             };
@@ -147,18 +177,26 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
                 h.persist();
             }
             let game_now = h.with_state(|s| s.game.clone());
-            let t0 = Instant::now();
-            let decision = decide(app, h, &req, &game_now, &mut stop).await;
-            drop(permit);
-            let decision = match decision {
+            let t_model = Instant::now();
+            let (decision, source) = match decide(app, calls, permit, deadline, &req, &game_now, &mut stop).await {
                 Ok(d) => d,
                 Err(r) => return r,
             };
+            // Stored per call: the whole wait. Averages: only real answers.
             let latency = t0.elapsed().as_millis() as u64;
-            app.metrics.record_latency(latency);
+            let model_latency = t_model.elapsed().as_millis() as u64;
+            if source.is_teacher() {
+                app.metrics.teacher_fallbacks.fetch_add(1, Ordering::Relaxed);
+            } else {
+                app.metrics.record_latency(model_latency);
+            }
             h.with_state(|s| {
-                s.llm.latency_total_ms += latency;
-                s.llm.latency_count += 1;
+                if source.is_teacher() {
+                    s.llm.teacher_fallbacks += 1;
+                } else {
+                    s.llm.latency_total_ms += model_latency;
+                    s.llm.latency_count += 1;
+                }
                 if decision.format_fallback {
                     s.llm.format_fallbacks += 1;
                 }
@@ -170,7 +208,7 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
 
             let Some(chosen) = decision.direction else {
                 tracing::info!(call = calls, "no move in the answer, round ends");
-                save_llm_call(app, h, calls, round, &req, &decision, None, "none", latency);
+                save_llm_call(app, h, calls, round, &req, &decision, source, None, "none", latency);
                 last_round_end = "no_tool_call";
                 break;
             };
@@ -189,7 +227,7 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
                     let message = text::refused_message(chosen, w.reason, &w.choices);
                     messages.push(ChatMessage::assistant(decision.content.clone(), calls, chosen));
                     messages.push(ChatMessage::tool(calls, chosen, text::tool_content("refused", &message)));
-                    save_llm_call(app, h, calls, round, &req, &decision, Some(chosen), "refused", latency);
+                    save_llm_call(app, h, calls, round, &req, &decision, source, Some(chosen), "refused", latency);
                     bad_in_a_row += 1;
                     if bad_in_a_row >= MAX_BAD_IN_A_ROW {
                         last_round_end = "guard";
@@ -236,7 +274,7 @@ async fn play(app: &AppState, h: &Arc<GameHandle>) -> EndReason {
             );
             messages.push(ChatMessage::assistant(decision.content.clone(), calls, dir));
             messages.push(ChatMessage::tool(calls, dir, text::tool_content(outcome.result.as_str(), &outcome.message)));
-            save_llm_call(app, h, calls, round, &req, &decision, Some(dir), guard_tag, latency);
+            save_llm_call(app, h, calls, round, &req, &decision, source, Some(dir), guard_tag, latency);
 
             match outcome.result {
                 WalkResult::Exit => return EndReason::Exit,
@@ -271,56 +309,70 @@ fn emit_thought(h: &GameHandle, call: u32, content: &str) {
 }
 
 /// A model slot. Waiting viewers get `queued` with their place in line.
+/// `None`: no slot before the deadline, or the model is down.
 async fn acquire(
     app: &AppState,
     h: &GameHandle,
+    deadline: tokio::time::Instant,
     stop: &mut watch::Receiver<Option<EndReason>>,
-) -> Result<OwnedSemaphorePermit, EndReason> {
+) -> Result<Option<OwnedSemaphorePermit>, EndReason> {
+    if !app.llm_ready() {
+        return Ok(None);
+    }
     if let Ok(p) = app.llm_sem.clone().try_acquire_owned() {
-        return Ok(p);
+        return Ok(Some(p));
     }
     let position = app.llm_waiting.fetch_add(1, Ordering::SeqCst) + 1;
     h.emit("queued", json!({ "position": position }));
     let res = tokio::select! {
-        p = app.llm_sem.clone().acquire_owned() => p.map_err(|_| EndReason::Interrupted),
+        p = timeout_at(deadline, app.llm_sem.clone().acquire_owned()) => match p {
+            Ok(Ok(p)) => Ok(Some(p)),
+            Ok(Err(_)) => Err(EndReason::Interrupted),
+            Err(_) => Ok(None),
+        },
         r = stopped(stop) => Err(r),
     };
     app.llm_waiting.fetch_sub(1, Ordering::SeqCst);
     res
 }
 
-/// One decision; a failure is retried once after 500 ms, a second failure
-/// ends the game with `error`.
+/// One decision: the model's, or the teacher's when the model has no slot,
+/// fails, or does not answer before the deadline. Dropping the late call closes
+/// the connection, so llama-server stops working on it.
 async fn decide(
     app: &AppState,
-    h: &GameHandle,
+    call: u32,
+    permit: Option<OwnedSemaphorePermit>,
+    deadline: tokio::time::Instant,
     req: &ChatRequest,
-    game: &crate::maze::MazeGame,
+    game: &MazeGame,
     stop: &mut watch::Receiver<Option<EndReason>>,
-) -> Result<Decision, EndReason> {
-    for attempt in 1..=2 {
-        let call = tokio::time::timeout(app.config.llm_timeout, app.llm.decide(req, game));
-        let res = tokio::select! {
-            r = call => r.unwrap_or(Err(crate::llm::LlmError::Timeout)),
+) -> Result<(Decision, Source), EndReason> {
+    let res = match &permit {
+        Some(_) => tokio::select! {
+            r = timeout_at(deadline, app.llm.decide(req, game)) => r.unwrap_or(Err(LlmError::Timeout)),
             r = stopped(stop) => return Err(r),
-        };
-        match res {
-            Ok(d) => return Ok(d),
-            Err(e) => {
-                app.metrics.llm_errors.fetch_add(1, Ordering::Relaxed);
-                tracing::warn!(attempt, code = e.code(), error = %e, "model call failed");
-                let message = if attempt == 1 { format!("{e}, mencoba lagi") } else { format!("{e}, game dihentikan") };
-                h.emit("error", json!({ "code": e.code(), "message": message }));
-                if attempt == 1 {
-                    tokio::select! {
-                        _ = tokio::time::sleep(RETRY_AFTER) => {}
-                        r = stopped(stop) => return Err(r),
-                    }
-                }
-            }
-        }
-    }
-    Err(EndReason::Error)
+        },
+        None if app.llm_ready() => Err(LlmError::Timeout),
+        None => Err(LlmError::Unreachable("health check failed".into())),
+    };
+    drop(permit);
+    let error = match res {
+        Ok(d) if app.config.llm_mode == LlmMode::Mock => return Ok((d, Source::Mock)),
+        Ok(d) => return Ok((d, Source::Model)),
+        Err(e) => e,
+    };
+    app.metrics.llm_errors.fetch_add(1, Ordering::Relaxed);
+    tracing::warn!(call, code = error.code(), error = %error, "no answer from the model, the teacher decides");
+    let source = if matches!(error, LlmError::Timeout) { Source::TeacherTimeout } else { Source::TeacherError };
+    Ok((teacher_decision(game), source))
+}
+
+/// The teacher's move with a sentence from the training data.
+fn teacher_decision(game: &MazeGame) -> Decision {
+    let (dir, kind) = expert_action(game);
+    let content = thought_for(dir, kind, &mut rand::thread_rng());
+    Decision { content, direction: Some(dir), format_fallback: false }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -331,6 +383,7 @@ fn save_llm_call(
     round: u32,
     req: &ChatRequest,
     decision: &Decision,
+    source: Source,
     dir: Option<Dir>,
     guard: &str,
     latency_ms: u64,
@@ -348,6 +401,7 @@ fn save_llm_call(
         tool_name: dir.map(|d| d.tool_name().to_string()),
         format_fallback: decision.format_fallback,
         guard: guard.to_string(),
+        source: source.as_str().to_string(),
         latency_ms: latency_ms as i64,
         ts: bson::DateTime::now(),
     });

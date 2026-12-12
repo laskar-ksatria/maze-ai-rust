@@ -87,7 +87,9 @@ src/store/      MongoDB documents and the background writer
   `X-Accel-Buffering: no`).
 - Two systemd services, `maze-model` (llama-server `--jinja`, `-np` =
   `LLM_MAX_CONCURRENCY`) and `maze-api`. `maze-api` may start first: it polls the
-  model's `/health` every 10 s and refuses new games while the model is down.
+  model's `/health` every 10 s and refuses new games while the model is down. In a
+  running game, a model that is down, failing or slower than `LLM_DECISION_DEADLINE_MS`
+  is replaced by the teacher for that decision (`teacher_fallbacks` in the metrics log).
   The farm model is a third service on port 4011; while it is down the teacher decides.
 - On SIGTERM the server stops taking games, ends running ones with `interrupted`,
   flushes MongoDB, and exits within 10 s. Logs are JSON when not on a terminal.

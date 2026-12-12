@@ -87,6 +87,9 @@ pub struct LlmDoc {
     pub format_fallbacks: i64,
     pub guard_refusals: i64,
     pub overrides: i64,
+    /// Decisions the teacher took over (model late, down or failing).
+    #[serde(default)]
+    pub teacher_fallbacks: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -121,6 +124,10 @@ pub struct LlmCallDoc {
     pub format_fallback: bool,
     /// `none`, `refused` or `overridden`.
     pub guard: String,
+    /// `model`, `mock`, `teacher_timeout` or `teacher_error`. Empty in older
+    /// documents. Keep only `model` when retraining.
+    #[serde(default)]
+    pub source: String,
     pub latency_ms: i64,
     pub ts: DateTime,
 }

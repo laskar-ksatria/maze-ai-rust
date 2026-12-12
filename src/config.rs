@@ -155,6 +155,9 @@ pub struct Config {
     /// llama-server's `LLAMA_API_KEY`, if it has one (sent as `Authorization: Bearer`).
     pub llm_api_key: Option<String>,
     pub llm_timeout: Duration,
+    /// How long one decision may take (waiting for a slot included) before the
+    /// teacher decides instead.
+    pub llm_decision_deadline: Duration,
     pub llm_max_tokens: u32,
     pub llm_max_concurrency: usize,
     pub mock_delay: Duration,
@@ -213,6 +216,7 @@ impl Config {
             llm_model: opt("LLM_MODEL", "maze-qwen3.5-0.8b"),
             llm_api_key: Some(opt("LLM_API_KEY", "")).filter(|k| !k.is_empty()),
             llm_timeout: Duration::from_millis(parse("LLM_TIMEOUT_MS", "30000")?),
+            llm_decision_deadline: Duration::from_millis(parse("LLM_DECISION_DEADLINE_MS", "5000")?),
             llm_max_tokens: parse("LLM_MAX_TOKENS", "128")?,
             llm_max_concurrency,
             mock_delay: Duration::from_millis(parse("MOCK_DELAY_MS", "400")?),
@@ -262,6 +266,7 @@ impl Config {
             llm_model: "maze-qwen3.5-0.8b".into(),
             llm_api_key: None,
             llm_timeout: Duration::from_secs(30),
+            llm_decision_deadline: Duration::from_secs(5),
             llm_max_tokens: 128,
             llm_max_concurrency: 2,
             mock_delay: Duration::ZERO,

@@ -3,11 +3,16 @@
 mod common;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{SseEvent, start};
+use async_trait::async_trait;
+use common::{SseEvent, start, start_with_llm};
 use pixel_maze_backend::config::{Config, GuardMode};
+use pixel_maze_backend::llm::{ChatRequest, Decision, LlmClient, LlmError};
+use pixel_maze_backend::maze::MazeGame;
 use pixel_maze_backend::store::WriteOp;
+use pixel_maze_backend::store::models::LlmCallDoc;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -467,4 +472,70 @@ async fn hard_maze_on_request_or_by_default() {
     cfg.maze_difficulty = pixel_maze_backend::maze::Difficulty::Hard;
     let srv = start(cfg).await;
     assert_eq!(srv.create(Uuid::new_v4()).await["difficulty"], "hard");
+}
+
+/// Never answers in time, or always fails.
+enum BrokenLlm {
+    Hangs,
+    Fails,
+}
+
+#[async_trait]
+impl LlmClient for BrokenLlm {
+    async fn decide(&self, _req: &ChatRequest, _game: &MazeGame) -> Result<Decision, LlmError> {
+        match self {
+            BrokenLlm::Hangs => std::future::pending().await,
+            BrokenLlm::Fails => Err(LlmError::Status(500)),
+        }
+    }
+}
+
+/// Plays one game and checks that viewers see an ordinary game.
+async fn teacher_takes_over(llm: BrokenLlm, hold_slots: bool, source: &str) {
+    let mut cfg = Config::for_tests();
+    cfg.llm_decision_deadline = Duration::from_millis(20);
+    let mut srv = start_with_llm(cfg, Arc::new(llm)).await;
+    let slots = hold_slots.then(|| srv.app.llm_sem.clone().try_acquire_many_owned(2).unwrap());
+    let session = Uuid::new_v4();
+    let id = srv.create(session).await["game_id"].as_str().unwrap().to_string();
+    let mut sse = srv.stream(&id, None).await;
+    srv.start_game(session, &id).await;
+    let events = sse.collect().await;
+    drop(slots);
+
+    let end = &events.last().unwrap().data;
+    assert_eq!(end["reason"], "exit");
+    let calls = end["stats"]["model_calls"].as_u64().unwrap();
+    let k = kinds(&events);
+    let count = |kind: &str| k.iter().filter(|e| **e == kind).count() as u64;
+    assert_eq!((count("thinking"), count("thought"), count("move")), (calls, calls, calls));
+    assert_eq!(count("error"), 0);
+    for e in &events {
+        assert!(!e.data.to_string().contains("teacher"), "viewers are not told: {}", e.data);
+    }
+
+    // Mongo knows who decided.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let writes = srv.drain_writes();
+    let stored: Vec<&LlmCallDoc> =
+        writes.iter().filter_map(|w| if let WriteOp::LlmCall(c) = w { Some(&**c) } else { None }).collect();
+    assert_eq!(stored.len() as u64, calls);
+    assert!(stored.iter().all(|c| c.source == source), "source is {source}");
+    let game = writes.iter().filter_map(|w| if let WriteOp::Game(g) = w { Some(g) } else { None }).next_back().unwrap();
+    assert_eq!(game.llm.teacher_fallbacks as u64, calls);
+}
+
+#[tokio::test]
+async fn teacher_decides_when_the_model_is_late() {
+    teacher_takes_over(BrokenLlm::Hangs, false, "teacher_timeout").await;
+}
+
+#[tokio::test]
+async fn teacher_decides_when_the_model_fails() {
+    teacher_takes_over(BrokenLlm::Fails, false, "teacher_error").await;
+}
+
+#[tokio::test]
+async fn teacher_decides_when_no_slot_is_free() {
+    teacher_takes_over(BrokenLlm::Hangs, true, "teacher_timeout").await;
 }
