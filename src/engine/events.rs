@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use tokio::sync::futures::Notified;
 
 /// Events kept per game for reconnects (the oldest go first beyond this).
 pub const MAX_BUFFERED_EVENTS: usize = 5_000;
@@ -66,6 +67,11 @@ impl EventLog {
         (before_first..=self.last_seq).contains(&seq)
     }
 
+    /// Forgets every event so far; the numbers go on.
+    pub fn clear(&mut self) {
+        self.events.clear();
+    }
+
     pub fn last_seq(&self) -> u64 {
         self.last_seq
     }
@@ -77,6 +83,25 @@ impl EventLog {
     pub fn is_closed(&self) -> bool {
         self.closed
     }
+}
+
+/// What a viewer gets next.
+pub enum CatchUp {
+    Events(Vec<Arc<GameEvent>>),
+    /// Everything as it is now, and the number of the last event it reflects.
+    Snapshot(Value, u64),
+}
+
+/// An event log that viewers follow live, across reconnects.
+pub trait Feed: Send + Sync + 'static {
+    /// What a viewer gets after event `seq`: the missed events, or a fresh
+    /// snapshot when some of them are gone (or `None`: nothing seen yet).
+    /// Also says whether the stream is over.
+    fn catch_up(&self, seq: Option<u64>) -> (CatchUp, bool);
+
+    /// Wakes up when something changed. Enable it before `catch_up` so nothing
+    /// slips between the two.
+    fn notified(&self) -> Notified<'_>;
 }
 
 #[cfg(test)]
@@ -108,5 +133,10 @@ mod tests {
         assert_eq!(log.after(0).iter().map(|e| e.seq).collect::<Vec<_>>(), vec![103, 104, 105]);
         assert!(log.covers(102) && log.covers(105));
         assert!(!log.covers(101) && !log.covers(106) && !log.covers(0) && !log.covers(u64::MAX));
+
+        log.clear();
+        assert!(log.covers(105) && !log.covers(104));
+        log.push("step", json!({}));
+        assert_eq!(log.after(105).iter().map(|e| e.seq).collect::<Vec<_>>(), vec![106]);
     }
 }

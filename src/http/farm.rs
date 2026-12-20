@@ -1,7 +1,6 @@
 //! REST and SSE of the farm. The server simulates; the frontend only draws
 //! what the stream says.
 
-use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -10,18 +9,16 @@ use axum::Json;
 use axum::extract::{ConnectInfo, Path, RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::response::sse::Event;
-use futures_util::stream::{self, Stream};
 use serde_json::{Value, json};
 
-use super::stream::{SseItem, last_event_id, sse_response, to_sse};
-use super::{client_ip, session_id};
+use super::stream::{follow, last_event_id, sse_response};
+use super::{client_ip, require_admin, session_id};
 use crate::config::FarmMode;
-use crate::engine::farm_registry::{CatchUp, FarmStop, FarmViewer, MAIN};
+use crate::engine::farm_registry::{FarmStop, MAIN};
 use crate::engine::{FarmHandle, FarmModule, farm_runner};
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::util::{constant_time_eq, hash_ip};
+use crate::util::hash_ip;
 
 fn module(app: &AppState) -> Result<&FarmModule, ApiError> {
     app.farm.as_ref().ok_or_else(ApiError::farm_disabled)
@@ -109,11 +106,7 @@ pub async fn reset(
     let farm = match app.config.farm.mode {
         FarmMode::PerSession => owned(&app, &id, &headers)?,
         FarmMode::Shared => {
-            let given = headers.get("x-admin-key").map(|v| v.as_bytes()).unwrap_or_default();
-            let admin = app.config.farm.admin_key.as_deref();
-            if !admin.is_some_and(|key| constant_time_eq(key.as_bytes(), given)) {
-                return Err(ApiError::admin_only());
-            }
+            require_admin(&headers, app.config.farm.admin_key.as_deref())?;
             find(&app, &id)?
         }
     };
@@ -135,46 +128,6 @@ pub async fn stream(
 ) -> Result<Response, ApiError> {
     let farm = find(&app, &id)?;
     let seen = last_event_id(&headers, query.as_deref());
-    Ok(sse_response(live(farm, seen)))
-}
-
-struct Viewing {
-    farm: Arc<FarmHandle>,
-    seen: Option<u64>,
-    pending: VecDeque<Event>,
-    _viewer: FarmViewer,
-}
-
-fn live(farm: Arc<FarmHandle>, seen: Option<u64>) -> impl Stream<Item = SseItem> + Send {
     let viewer = farm.watch();
-    let state = Viewing { farm, seen, pending: VecDeque::new(), _viewer: viewer };
-    stream::unfold(state, |mut v| async move {
-        loop {
-            if let Some(event) = v.pending.pop_front() {
-                return Some((Ok(event), v));
-            }
-            let farm = v.farm.clone();
-            let notified = farm.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            let (news, over) = farm.catch_up(v.seen);
-            match news {
-                CatchUp::Snapshot(snapshot, seq) => {
-                    v.seen = Some(seq);
-                    let event = Event::default().id(seq.to_string()).event("snapshot").data(snapshot.to_string());
-                    v.pending.push_back(event);
-                }
-                CatchUp::Events(events) => {
-                    if let Some(last) = events.last() {
-                        v.seen = Some(last.seq);
-                        v.pending.extend(events.iter().map(|e| to_sse(e)));
-                    } else if over {
-                        return None;
-                    } else {
-                        notified.await;
-                    }
-                }
-            }
-        }
-    })
+    Ok(sse_response(follow(farm, viewer, seen)))
 }

@@ -13,7 +13,11 @@ use pixel_maze_backend::config::Config;
 use pixel_maze_backend::engine::FarmModule;
 use pixel_maze_backend::farm::prompt::FarmSpec;
 use pixel_maze_backend::http::router;
-use pixel_maze_backend::llm::{ChatModel, LlmClient, MockLlm};
+use pixel_maze_backend::llm::{ChatModel, LabelModel, LlmClient, MockLlm};
+use pixel_maze_backend::post::prompt::PostSpec;
+use pixel_maze_backend::post::random::RandomMessage;
+use pixel_maze_backend::post::text::Blocklist;
+use pixel_maze_backend::post::{Post, random};
 use pixel_maze_backend::state::{self, App, AppState, Prompts};
 use pixel_maze_backend::store::{Store, WriteOp};
 use serde_json::Value;
@@ -36,7 +40,7 @@ pub async fn start_with_llm(config: Config, llm: Arc<dyn LlmClient>) -> TestServ
     let (tx, rx) = mpsc::channel(200_000);
     let prompts = Prompts::load(&config.prompt_dir).unwrap();
     let farm = config.farm.enabled.then(|| farm_module(&config, None));
-    start_app(App::new(config, prompts, llm, Store::with_sender(tx), farm), rx).await
+    start_app(App::new(config, prompts, llm, Store::with_sender(tx), farm, None), rx).await
 }
 
 /// `llm`: who decides on the farm; `None` = the teacher (mock).
@@ -50,7 +54,27 @@ pub async fn start_farm(config: Config, llm: Option<Arc<dyn ChatModel>>) -> Test
     let prompts = Prompts::load(&config.prompt_dir).unwrap();
     let maze = Arc::new(MockLlm::new(config.mock_delay, config.mock_error_rate));
     let farm = farm_module(&config, llm);
-    start_app(App::new(config, prompts, maze, Store::with_sender(tx), Some(farm)), rx).await
+    start_app(App::new(config, prompts, maze, Store::with_sender(tx), Some(farm), None), rx).await
+}
+
+/// The random messages the server is shipped with.
+pub fn random_messages() -> Vec<RandomMessage> {
+    random::load(&Config::for_tests().post.random_path).unwrap()
+}
+
+/// The post only, decided by `llm` (or the word rules).
+pub async fn start_post(
+    config: Config,
+    messages: Vec<RandomMessage>,
+    blocklist: Blocklist,
+    llm: Option<Arc<dyn LabelModel>>,
+) -> TestServer {
+    let (tx, rx) = mpsc::channel(200_000);
+    let prompts = Prompts::load(&config.prompt_dir).unwrap();
+    let maze = Arc::new(MockLlm::new(config.mock_delay, config.mock_error_rate));
+    let spec = PostSpec::load(&config.post.spec_path).unwrap();
+    let post = Post::new(config.post.clone(), spec, messages, blocklist, llm);
+    start_app(App::new(config, prompts, maze, Store::with_sender(tx), None, Some(post)), rx).await
 }
 
 async fn start_app(app: AppState, rx: mpsc::Receiver<WriteOp>) -> TestServer {
@@ -106,6 +130,10 @@ impl TestServer {
 
     pub async fn farm_stream(&self, id: &str, last_event_id: Option<u64>) -> SseClient {
         self.sse(&format!("/api/farms/{id}/stream"), last_event_id).await
+    }
+
+    pub async fn post_stream(&self, last_event_id: Option<u64>) -> SseClient {
+        self.sse("/api/post/stream", last_event_id).await
     }
 
     async fn sse(&self, path: &str, last_event_id: Option<u64>) -> SseClient {

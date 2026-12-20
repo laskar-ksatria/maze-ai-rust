@@ -3,9 +3,12 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use thiserror::Error;
 
-use super::types::{ChatRequest, ChatResponse, ResponseMessage};
+use super::types::{ChatRequest, ChatResponse, LabelRequest, ResponseMessage};
 use crate::maze::{Dir, MazeGame};
 
 /// What the model decided in one call.
@@ -59,6 +62,17 @@ pub trait ChatModel: Send + Sync {
     }
 }
 
+/// A model that labels one text. The whole response body, because the caller
+/// also needs the token odds in it.
+#[async_trait]
+pub trait LabelModel: Send + Sync {
+    async fn label(&self, req: &LabelRequest) -> Result<Value, LlmError>;
+
+    async fn healthy(&self) -> bool {
+        true
+    }
+}
+
 pub struct HttpLlm {
     client: reqwest::Client,
     url: String,
@@ -72,7 +86,7 @@ impl HttpLlm {
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(key) = api_key {
             let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
-                .map_err(|_| "LLM_API_KEY contains characters not allowed in a header".to_string())?;
+                .map_err(|_| "the model API key contains characters not allowed in a header".to_string())?;
             value.set_sensitive(true);
             headers.insert(reqwest::header::AUTHORIZATION, value);
         }
@@ -83,6 +97,22 @@ impl HttpLlm {
             url: format!("{}/chat/completions", base_url.trim_end_matches('/')),
             health_url: llm_health_url(base_url),
         })
+    }
+
+    async fn complete<R: DeserializeOwned>(&self, req: &(impl Serialize + Sync)) -> Result<R, LlmError> {
+        let res = self.client.post(&self.url).json(req).send().await.map_err(map_reqwest)?;
+        let status = res.status();
+        if !status.is_success() {
+            return Err(LlmError::Status(status.as_u16()));
+        }
+        res.json()
+            .await
+            .map_err(|e| if e.is_timeout() { LlmError::Timeout } else { LlmError::BadResponse(e.to_string()) })
+    }
+
+    async fn is_up(&self) -> bool {
+        let req = self.client.get(&self.health_url).timeout(Duration::from_secs(3));
+        matches!(req.send().await, Ok(r) if r.status().is_success())
     }
 }
 
@@ -103,22 +133,24 @@ impl LlmClient for HttpLlm {
 #[async_trait]
 impl ChatModel for HttpLlm {
     async fn chat(&self, req: &ChatRequest) -> Result<ResponseMessage, LlmError> {
-        let res = self.client.post(&self.url).json(req).send().await.map_err(map_reqwest)?;
-        let status = res.status();
-        if !status.is_success() {
-            return Err(LlmError::Status(status.as_u16()));
-        }
-        let body: ChatResponse = res
-            .json()
-            .await
-            .map_err(|e| if e.is_timeout() { LlmError::Timeout } else { LlmError::BadResponse(e.to_string()) })?;
+        let body: ChatResponse = self.complete(req).await?;
         let choice = body.choices.into_iter().next().ok_or_else(|| LlmError::BadResponse("no choices".into()))?;
         Ok(choice.message)
     }
 
     async fn healthy(&self) -> bool {
-        let req = self.client.get(&self.health_url).timeout(Duration::from_secs(3));
-        matches!(req.send().await, Ok(r) if r.status().is_success())
+        self.is_up().await
+    }
+}
+
+#[async_trait]
+impl LabelModel for HttpLlm {
+    async fn label(&self, req: &LabelRequest) -> Result<Value, LlmError> {
+        self.complete(req).await
+    }
+
+    async fn healthy(&self) -> bool {
+        self.is_up().await
     }
 }
 

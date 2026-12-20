@@ -30,7 +30,7 @@ Buka stream **sebelum** memanggil `start`, supaya tidak ada event yang terlewat.
 | Prefix | Semua endpoint game dan visit ada di bawah `/api` |
 | Format | JSON UTF-8 |
 | CORS | Hanya origin di `CORS_ORIGINS` (default `https://maze-ai-web-dun.vercel.app`). Untuk development lokal sudah terdaftar `http://localhost:3111` |
-| Body | Maksimal 4 KB |
+| Body | Maksimal 4 KB (64 KB untuk pesan Tukang Pos) |
 
 ### 2.1 API key (wajib di semua `/api/*`)
 
@@ -396,8 +396,8 @@ Saran tampilan: `429`/`503` → toast "coba lagi sebentar"; game berstatus `expi
 Tanpa API key. Untuk banner "server/AI sedang tidak tersedia".
 
 ```json
-200 {"status": "ok", "llm": "up", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http"}
-503 {"status": "degraded", "llm": "down", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http"}
+200 {"status": "ok", "llm": "up", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http", "post_llm": "up", "post_llm_mode": "http"}
+503 {"status": "degraded", "llm": "down", "mongo": "up", "mode": "http", "farm_llm": "up", "farm_llm_mode": "http", "post_llm": "up", "post_llm_mode": "http"}
 ```
 
 `mode: "mock"` berarti backend memakai guru bawaan, bukan model sungguhan (untuk development).

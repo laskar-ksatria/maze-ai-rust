@@ -8,8 +8,11 @@ use sha2::{Digest, Sha256};
 
 /// `sha256(salt:ip)` in hex. IPs are never stored raw.
 pub fn hash_ip(salt: &str, ip: &str) -> String {
-    let digest = Sha256::digest(format!("{salt}:{ip}").as_bytes());
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    sha256_hex(format!("{salt}:{ip}").as_bytes())
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Compares secrets without leaking where they differ.

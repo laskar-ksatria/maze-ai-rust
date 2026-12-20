@@ -5,6 +5,7 @@ pub mod auth;
 pub mod farm;
 pub mod games;
 pub mod health;
+pub mod post;
 pub mod stream;
 pub mod visits;
 
@@ -22,8 +23,10 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 use crate::state::AppState;
+use crate::util::constant_time_eq;
 
-/// Request bodies are tiny; anything bigger is refused.
+/// Request bodies are tiny; anything bigger is refused. Only a message for the
+/// post may be larger (`post::MAX_BODY_BYTES`).
 pub const MAX_BODY_BYTES: usize = 4 * 1024;
 
 pub fn router(app: AppState) -> Router {
@@ -41,11 +44,13 @@ pub fn router(app: AppState) -> Router {
         .route("/farms/{id}/reset", post(farm::reset))
         .route("/visits", post(visits::record))
         .route("/visits/stats", get(visits::stats))
+        .route_layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .merge(post::routes().route_layer(RequestBodyLimitLayer::new(post::MAX_BODY_BYTES)))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::require_api_key));
 
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(app.config.cors_origins.clone()))
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
         .allow_headers([
             header::CONTENT_TYPE,
             header::AUTHORIZATION,
@@ -60,7 +65,6 @@ pub fn router(app: AppState) -> Router {
         .route("/health", get(health::health))
         .nest("/api", api)
         .fallback(|| async { ApiError::not_found() })
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(app)
@@ -73,6 +77,15 @@ pub fn session_id(headers: &HeaderMap) -> Result<Uuid, ApiError> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| Uuid::parse_str(v.trim()).ok())
         .ok_or_else(ApiError::invalid_session)
+}
+
+/// `X-Admin-Key` must be `ADMIN_KEY`; without one (`None`) nobody is admin.
+pub fn require_admin(headers: &HeaderMap, admin_key: Option<&str>) -> Result<(), ApiError> {
+    let given = headers.get("x-admin-key").map(|v| v.as_bytes()).unwrap_or_default();
+    match admin_key {
+        Some(key) if constant_time_eq(key.as_bytes(), given) => Ok(()),
+        _ => Err(ApiError::admin_only()),
+    }
 }
 
 /// The client's IP. Behind the reverse proxy (peer on loopback) it is the

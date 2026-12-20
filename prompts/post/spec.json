@@ -1,0 +1,31 @@
+{
+ "model": "google/gemma-3-270m-it",
+ "system_prompt": "You are a spam filter for short chat and SMS messages in English or Indonesian. Answer with one line: <label> | <category>. label: spam or ham. category: scam (fake prize, asks for money or credit), phishing (asks for a code, password, personal data, or to open a link or app), promo (unwanted ads), gambling, loan, or none when the message is ham.",
+ "user_prefix": "Message:\n",
+ "max_chars": 600,
+ "answer_format": "<label> | <category>",
+ "labels": [
+  "spam",
+  "ham"
+ ],
+ "categories": [
+  "scam",
+  "phishing",
+  "promo",
+  "gambling",
+  "loan",
+  "none"
+ ],
+ "category_id": {
+  "scam": "penipuan",
+  "phishing": "pancingan data",
+  "promo": "iklan",
+  "gambling": "judi",
+  "loan": "pinjol",
+  "none": "aman"
+ },
+ "threshold": 0.78,
+ "spam_token": "spam",
+ "ham_token": "ham",
+ "sample_prompt": "<bos><start_of_turn>user\nYou are a spam filter for short chat and SMS messages in English or Indonesian. Answer with one line: <label> | <category>. label: spam or ham. category: scam (fake prize, asks for money or credit), phishing (asks for a code, password, personal data, or to open a link or app), promo (unwanted ads), gambling, loan, or none when the message is ham.\n\nMessage:\nPaket Anda tertahan, bayar ongkir di bit.ly/xx<end_of_turn>\n<start_of_turn>model\nspam | phishing<end_of_turn>"
+}

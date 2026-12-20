@@ -1,0 +1,950 @@
+{
+ "version": 1,
+ "lang": "en",
+ "count": 157,
+ "note": "Teks acak untuk ban berjalan Tukang Pos. truth/category adalah kunci jawaban untuk statistik, bukan input model.",
+ "messages": [
+  {
+   "id": "r001",
+   "text": "Congratulations! Your phone number was drawn as this month's winner of a $2,000 shopping voucher. Reply CLAIM to receive it.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r002",
+   "text": "You have an unclaimed cash reward of $750 waiting. Call 0800 555 0199 before midnight to collect.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r003",
+   "text": "Hi, I'm stuck abroad and my wallet was stolen. Can you send $300 by gift card? I'll explain later, please hurry.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r004",
+   "text": "Grandma, it's me. I'm in trouble and need bail money. Please don't tell Mom, just send $1,500 today.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r005",
+   "text": "Your free cruise for two is confirmed! Just pay the $49 port fee to lock in your dates.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r006",
+   "text": "Hello friend, I am a lawyer handling an inheritance of $4.5 million left in your family name. Reply for details.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r007",
+   "text": "Earn $400 a day liking posts on social media. No experience needed. Message our hiring manager now.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r008",
+   "text": "Double your Bitcoin in 48 hours with our trading bot. Send any amount and get twice back, guaranteed.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r009",
+   "text": "You've been selected for a government relief grant of $6,000. A small processing fee is required to release it.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r010",
+   "text": "This is your landlord, I changed my bank. Please send this month's rent to the new account I'll text you.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r011",
+   "text": "Mum, I dropped my phone in the toilet, this is my new number. Can you pay a bill for me? It's urgent.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r012",
+   "text": "Lucky draw result: you won a brand new car! To arrange delivery, transfer the registration tax first.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r013",
+   "text": "Hey, it's Jake from school! Long time. I'm short on cash for a hospital bill, could you lend me $200?",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r014",
+   "text": "Investment tip from a millionaire: put $100 in this coin today and retire next year. Join our private group.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r015",
+   "text": "We noticed you overpaid your taxes. To receive your refund of $812, send a $25 verification fee.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r016",
+   "text": "You are today's 1,000,000th visitor! Claim your prize before someone else does.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r017",
+   "text": "Work from home packing envelopes, earn $5,000 a month. Starter kit only $79, order now.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r018",
+   "text": "Your parcel contains a gift from a friend overseas. Pay the customs release fee of $180 to receive it.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r019",
+   "text": "Dear customer, you won the weekly raffle. Send your full name and $10 activation fee to claim the iPad.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r020",
+   "text": "Hi sweetie, I'm the nurse looking after your uncle. He needs money for medicine, please wire it quickly.",
+   "truth": "spam",
+   "category": "scam"
+  },
+  {
+   "id": "r021",
+   "text": "Your bank account has been temporarily suspended. Confirm your identity at secure-bank-verify.com to restore access.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r022",
+   "text": "We could not deliver your package. Update your shipping address here: parcel-redeliver.info/track",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r023",
+   "text": "Netflix: your payment failed and your membership will end today. Update your card at netflix-billing-help.net",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r024",
+   "text": "Apple ID alert: someone tried to sign in from a new device. Verify your account now or it will be locked.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r025",
+   "text": "Hi, I accidentally sent my 6-digit login code to your number. Could you forward it to me please?",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r026",
+   "text": "Your email storage is full. Log in at mail-upgrade-free.com to keep receiving messages.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r027",
+   "text": "Security notice: unusual activity on your PayPal. Click the link and enter your password to stop the transfer.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r028",
+   "text": "Your toll account has an unpaid balance of $3.80. Pay now to avoid a $50 late fee: toll-pay-now.site",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r029",
+   "text": "Steam support: your account was reported for trading fraud. Sign in here within 24 hours to appeal.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r030",
+   "text": "Your Amazon order #4471 is on hold. Confirm your billing information to release it.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r031",
+   "text": "This is IT support. We are upgrading the system, please reply with your username and password.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r032",
+   "text": "Free game skins giveaway! Enter your gaming account login at skins-drop-event.xyz to receive 5,000 coins.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r033",
+   "text": "Your mobile number won a data bonus. Reply with the verification code you just received to activate it.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r034",
+   "text": "Your social security number has been suspended. Call us immediately and confirm your number to avoid arrest.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r035",
+   "text": "Your card ending 4021 was charged $899.99. If this wasn't you, cancel here and enter your card details.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r036",
+   "text": "Download our new invoice viewer to see your bill: invoice_viewer.apk",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r037",
+   "text": "Final reminder: your driver's license will be cancelled. Verify your personal details at dmv-renewal-check.com",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r038",
+   "text": "Your WhatsApp will expire today. Re-verify your account by sending the code we sent you by SMS.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r039",
+   "text": "We detected a virus on your phone! Install our security cleaner now to protect your photos.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r040",
+   "text": "Your Microsoft 365 password expires in 2 hours. Keep your current password by logging in here.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r041",
+   "text": "Bank alert: a new payee was added to your account. Not you? Confirm your PIN to block it.",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r042",
+   "text": "Your cloud photos will be deleted tomorrow. Log in to save them: photo-backup-restore.net",
+   "truth": "spam",
+   "category": "phishing"
+  },
+  {
+   "id": "r043",
+   "text": "MEGA SALE! Everything 80% off for the next 3 hours only. Shop now before it's gone!",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r044",
+   "text": "Get 1,000 real followers for just $4.99. Grow your account overnight!",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r045",
+   "text": "Miracle tea burns belly fat while you sleep. Lose 15 pounds in 10 days, order today!",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r046",
+   "text": "Unlimited calls and data for $1 a month! Reply YES to subscribe now.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r047",
+   "text": "Cheap designer watches, 90% below store price. Limited stock, DM us to order.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r048",
+   "text": "Hot singles in your area are waiting to chat. Sign up free tonight!",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r049",
+   "text": "Exclusive offer just for you: buy 1 get 5 free on all supplements. Use code BIGWIN.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r050",
+   "text": "Want a faster phone? Our booster app makes it 300% faster. Download now!",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r051",
+   "text": "Last chance! Your VIP coupon expires tonight. Click to save $200 on your next order.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r052",
+   "text": "Brand new iPhones at wholesale price, no box, cash only. Message for the price list.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r053",
+   "text": "Boost your website to the top of Google in 24 hours! SEO packages from $19.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r054",
+   "text": "Text WIN to 80888 to receive daily ringtones and wallpapers for only $3 a week.",
+   "truth": "spam",
+   "category": "promo"
+  },
+  {
+   "id": "r055",
+   "text": "Spin the slots tonight and get a 300% welcome bonus! Withdraw your winnings instantly.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r056",
+   "text": "JACKPOT ALERT: players won $50,000 in the last hour. Your free spins are waiting.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r057",
+   "text": "Bet on tonight's match with zero risk, first bet refunded. Join the best sportsbook now.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r058",
+   "text": "Online casino with live dealers, 100 free spins on sign up. Play now and win big!",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r059",
+   "text": "Secret winning pattern for slot games revealed! Join our VIP group to win every day.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r060",
+   "text": "Deposit $10, play with $60! Best odds online, instant payouts guaranteed.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r061",
+   "text": "Daily lottery tips with 99% accuracy. Subscribe now and never lose again.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r062",
+   "text": "Your bonus credits of $25 are ready to use at Royal Spin Casino. Claim before they expire.",
+   "truth": "spam",
+   "category": "gambling"
+  },
+  {
+   "id": "r063",
+   "text": "Need cash fast? Get up to $5,000 approved in 10 minutes, no credit check needed.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r064",
+   "text": "Your loan of $3,000 has been pre-approved! Accept today and receive the money in one hour.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r065",
+   "text": "Bad credit? No problem. Instant payday loans with just your ID card. Apply now.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r066",
+   "text": "Stuck with debt? Consolidate all your loans with one easy payment. Call our advisors today.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r067",
+   "text": "Instant cash advance up to $1,000 sent straight to your account. No paperwork, apply in 2 minutes.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r068",
+   "text": "Congratulations, your credit limit has been raised to $10,000. Activate it now by confirming your details.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r069",
+   "text": "Low interest personal loans for any purpose. Get approved without visiting a bank.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r070",
+   "text": "Short on rent this month? Borrow $500 today and pay later. Approval guaranteed.",
+   "truth": "spam",
+   "category": "loan"
+  },
+  {
+   "id": "r071",
+   "text": "Mom, I got an A on my science project!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r072",
+   "text": "Dinner is in the oven, just warm it up for five minutes.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r073",
+   "text": "Can you pick up your sister from piano practice at 5?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r074",
+   "text": "Grandpa wants to video call this weekend, are you free on Sunday?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r075",
+   "text": "I left some money on the kitchen table for your bus fare.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r076",
+   "text": "Don't forget to feed the cat before you leave.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r077",
+   "text": "We're out of milk and eggs, can you grab some on the way home?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r078",
+   "text": "Your dad is running late, start eating without him.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r079",
+   "text": "Happy birthday! I hid your present somewhere in the living room, good luck finding it.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r080",
+   "text": "Remember to take your jacket, it's going to rain later.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r081",
+   "text": "I'm proud of you for finishing the race today.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r082",
+   "text": "Aunt Lisa is coming over tonight, please tidy your room.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r083",
+   "text": "The dentist appointment is moved to Thursday at 4.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r084",
+   "text": "Did you lock the front door when you left?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r085",
+   "text": "Love you, have a great first day at your new school!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r086",
+   "text": "Is the math test on Friday or Monday?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r087",
+   "text": "Can you send me a photo of the homework page? I forgot my book.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r088",
+   "text": "Our group presentation is about volcanoes, I'll make the slides.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r089",
+   "text": "The library closes early today, let's study at my place instead.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r090",
+   "text": "Coach said practice is cancelled because of the storm.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r091",
+   "text": "Who's bringing snacks for the class picnic tomorrow?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r092",
+   "text": "I finished my part of the essay, can you check the conclusion?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r093",
+   "text": "The teacher posted the reading list on the class page.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r094",
+   "text": "Field trip forms are due by Wednesday, don't forget your parent's signature.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r095",
+   "text": "Want to walk to school together tomorrow?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r096",
+   "text": "Are we still on for movies tonight?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r097",
+   "text": "lol that video you sent is hilarious",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r098",
+   "text": "ok cool, see you at 7",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r099",
+   "text": "Thanks for lending me your charger yesterday!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r100",
+   "text": "Want to play some games after dinner?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r101",
+   "text": "That was such a close match, gg!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r102",
+   "text": "I'm at the park by the big fountain, where are you?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r103",
+   "text": "Can I borrow your bike this weekend?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r104",
+   "text": "Let's order pizza for the party, I'll split the cost with you.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r105",
+   "text": "Good luck on your exam, you've got this!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r106",
+   "text": "Happy new year! Hope this one is your best yet.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r107",
+   "text": "Did you see the new episode? Don't spoil it for me!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r108",
+   "text": "My phone is almost dead, I'll call you when I get home.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r109",
+   "text": "Sorry I missed your call, I was in the shower.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r110",
+   "text": "Congrats on winning the art contest! Your painting was amazing.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r111",
+   "text": "The meeting is moved to 2pm, same room.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r112",
+   "text": "I've shared the report with you, let me know if anything looks off.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r113",
+   "text": "Can you cover my shift on Saturday? I'll take yours next week.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r114",
+   "text": "Lunch at the new noodle place?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r115",
+   "text": "Reminder: please submit your timesheet by Friday.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r116",
+   "text": "The client loved the design, great job everyone.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r117",
+   "text": "I'm working from home today, call me if you need anything.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r118",
+   "text": "Printer on the second floor is fixed now.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r119",
+   "text": "Welcome to the team! Your laptop will be ready on Monday.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r120",
+   "text": "Running 10 minutes late, traffic is terrible.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r121",
+   "text": "Your package was delivered to my house by mistake, come grab it anytime.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r122",
+   "text": "The community garden meeting is this Saturday at 9am.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r123",
+   "text": "Water will be shut off tomorrow from 10 to 12 for repairs.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r124",
+   "text": "Found a small brown dog near the bakery, is it yours?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r125",
+   "text": "Thanks for the cookies, they were delicious!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r126",
+   "text": "Trash pickup is on Tuesday this week because of the holiday.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r127",
+   "text": "Your verification code is 482913. Never share this code with anyone.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r128",
+   "text": "Your order has shipped and will arrive on Thursday.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r129",
+   "text": "Payment of $12.50 to City Library was successful.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r130",
+   "text": "Your appointment with Dr. Lee is confirmed for Monday at 10:30.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r131",
+   "text": "Your ride is arriving in 2 minutes. Look for a blue car.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r132",
+   "text": "You have received $40 from Sam. Note: concert tickets.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r133",
+   "text": "Reminder: your library books are due in 3 days.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r134",
+   "text": "Your table for 4 at Rosie's Kitchen is booked for 7pm tonight.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r135",
+   "text": "Flight BA213 is on time. Boarding starts at 18:40, gate 22.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r136",
+   "text": "Your package was left at the front door. Thank you for shopping with us.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r137",
+   "text": "School notice: classes start one hour late tomorrow due to snow.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r138",
+   "text": "Your electricity bill for March is $64.20, due on April 15.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r139",
+   "text": "I won the raffle at the school fair! It's a giant teddy bear.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r140",
+   "text": "Free pizza in the break room, come quick before it's gone!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r141",
+   "text": "Click the link I sent in the group chat, it's the photos from the trip.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r142",
+   "text": "Can you send me the code for the Wi-Fi? I forgot it.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r143",
+   "text": "I transferred the money for the tickets, check your account.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r144",
+   "text": "Don't give your bank password to anyone, there are a lot of scams lately.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r145",
+   "text": "The prize for the spelling bee is a book voucher, I really want to win it.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r146",
+   "text": "My account got locked because I typed the wrong password three times, so annoying.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r147",
+   "text": "There's a sale at the bookstore this weekend, want to go?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r148",
+   "text": "Lucky me, I found $5 in my old jacket!",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r149",
+   "text": "Mom, the bank called about the new card you ordered, they said it's ready to pick up.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r150",
+   "text": "Urgent: we need more chairs for the party, can you bring two?",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r151",
+   "text": "Congratulations on your new job! Drinks are on me.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r152",
+   "text": "I just got a loan from the library: three new mystery novels.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r153",
+   "text": "Our team won the tournament! Celebration at my house tonight.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r154",
+   "text": "Please check your email, I sent the invitation for Saturday.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r155",
+   "text": "Gift for the teacher: I'll collect $3 from everyone tomorrow.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r156",
+   "text": "Game night is on! Bring cards, I'll bring the board games.",
+   "truth": "ham",
+   "category": "none"
+  },
+  {
+   "id": "r157",
+   "text": "Your little brother says he wants pancakes for breakfast.",
+   "truth": "ham",
+   "category": "none"
+  }
+ ]
+}

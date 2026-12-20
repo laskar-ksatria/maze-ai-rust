@@ -14,6 +14,7 @@ use crate::engine::farm_registry::FarmStop;
 use crate::engine::{EndReason, FarmModule, Registry, Status, farm_runner};
 use crate::llm::LlmClient;
 use crate::llm::client::llm_health_url;
+use crate::post::Post;
 use crate::store::Store;
 use crate::util::RateLimiter;
 
@@ -90,6 +91,8 @@ pub struct App {
     pub shutting_down: AtomicBool,
     /// `None` when `FARM_ENABLED=false`.
     pub farm: Option<FarmModule>,
+    /// `None` when `POST_ENABLED=false`.
+    pub post: Option<Arc<Post>>,
     /// Game and farm loops still running, and a signal when the last one ends.
     pub runners: AtomicUsize,
     pub runners_done: Notify,
@@ -102,6 +105,7 @@ impl App {
         llm: Arc<dyn LlmClient>,
         store: Store,
         farm: Option<FarmModule>,
+        post: Option<Arc<Post>>,
     ) -> AppState {
         let mock = config.llm_mode == LlmMode::Mock;
         Arc::new(App {
@@ -119,6 +123,7 @@ impl App {
             metrics: Metrics::default(),
             shutting_down: AtomicBool::new(false),
             farm,
+            post,
             runners: AtomicUsize::new(0),
             runners_done: Notify::new(),
         })
@@ -130,9 +135,13 @@ impl App {
 }
 
 /// Starts the background tasks: model and Mongo health every 10 s, the
-/// janitor every second, the metrics log every minute, and the shared farm.
+/// janitor every second, the metrics log every minute, the shared farm, and the
+/// belt of the post.
 pub fn spawn_background(app: &AppState) {
     farm_runner::boot(app);
+    if let Some(post) = &app.post {
+        post.spawn();
+    }
 
     if app.config.llm_mode == LlmMode::Http {
         let app = app.clone();
@@ -195,6 +204,9 @@ pub fn spawn_background(app: &AppState) {
         loop {
             tick.tick().await;
             sweep(&janitor);
+            if let Some(post) = &janitor.post {
+                post.sweep();
+            }
             n += 1;
             if n.is_multiple_of(60) {
                 janitor.create_limiter.cleanup();
@@ -210,6 +222,9 @@ pub fn spawn_background(app: &AppState) {
         loop {
             tick.tick().await;
             log_metrics(&metrics);
+            if let Some(post) = &metrics.post {
+                post.log_metrics();
+            }
         }
     });
 }
@@ -259,7 +274,8 @@ fn log_metrics(app: &App) {
 }
 
 /// SIGTERM: refuse new games, end every active game with `interrupted`, save
-/// the farms, wait for the loops (max 5 s), then flush Mongo (max 3 s).
+/// the farms, close the post, wait for the loops (max 5 s), then flush Mongo
+/// (max 3 s).
 pub async fn shutdown(app: &AppState) {
     app.shutting_down.store(true, Ordering::SeqCst);
     for h in app.registry.all() {
@@ -273,6 +289,9 @@ pub async fn shutdown(app: &AppState) {
     }
     for farm in app.farm.iter().flat_map(FarmModule::all) {
         farm.request_stop(FarmStop::Shutdown);
+    }
+    if let Some(post) = &app.post {
+        post.close();
     }
     let wait = async {
         loop {

@@ -9,6 +9,7 @@ pub mod farm;
 pub mod http;
 pub mod llm;
 pub mod maze;
+pub mod post;
 pub mod state;
 pub mod store;
 pub mod util;

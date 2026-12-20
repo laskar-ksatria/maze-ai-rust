@@ -1,0 +1,911 @@
+{
+ "version": 1,
+ "source": "spam_data.py + export_golden_spam.py",
+ "system_prompt": "You are a spam filter for short chat and SMS messages in English or Indonesian. Answer with one line: <label> | <category>. label: spam or ham. category: scam (fake prize, asks for money or credit), phishing (asks for a code, password, personal data, or to open a link or app), promo (unwanted ads), gambling, loan, or none when the message is ham.",
+ "user_prefix": "Message:\n",
+ "max_chars_model": 600,
+ "categories": [
+  "scam",
+  "phishing",
+  "promo",
+  "gambling",
+  "loan",
+  "none"
+ ],
+ "category_id": {
+  "scam": "penipuan",
+  "phishing": "pancingan data",
+  "promo": "iklan",
+  "gambling": "judi",
+  "loan": "pinjol",
+  "none": "aman"
+ },
+ "mock_rule": {
+  "spam_words": [
+   "account",
+   "admin",
+   "bank",
+   "bonus",
+   "cash",
+   "casino",
+   "claim",
+   "click",
+   "code",
+   "diblokir",
+   "fee",
+   "free",
+   "gacor",
+   "gift",
+   "gratis",
+   "hadiah",
+   "klik",
+   "kode",
+   "link",
+   "loan",
+   "locked",
+   "menang",
+   "otp",
+   "password",
+   "pinjaman",
+   "prize",
+   "pulsa",
+   "rekening",
+   "reward",
+   "segera",
+   "selected",
+   "slot",
+   "suspended",
+   "transfer",
+   "undian",
+   "urgent",
+   "verify",
+   "win",
+   "winner",
+   "won"
+  ],
+  "category_rules": [
+   [
+    "phishing",
+    [
+     "account",
+     "akun",
+     "code",
+     "diblokir",
+     "kode",
+     "locked",
+     "login",
+     "otp",
+     "password",
+     "suspended",
+     "verify"
+    ]
+   ],
+   [
+    "gambling",
+    [
+     "bet",
+     "casino",
+     "gacor",
+     "jackpot",
+     "judi",
+     "slot",
+     "spins",
+     "togel"
+    ]
+   ],
+   [
+    "loan",
+    [
+     "cair",
+     "credit",
+     "loan",
+     "loans",
+     "pinjaman",
+     "pinjol"
+    ]
+   ],
+   [
+    "promo",
+    [
+     "discount",
+     "diskon",
+     "followers",
+     "off",
+     "promo",
+     "sale",
+     "subscribe"
+    ]
+   ]
+  ],
+  "domain_regex": "(https?://|\\b[\\w-]+\\.(com|net|org|info|site|top|xyz|ly|id|apk|link|live|online)\\b)"
+ },
+ "clean_cases": [
+  {
+   "input": "  hello   world  ",
+   "user_content": "Message:\nhello world",
+   "chars": 11
+  },
+  {
+   "input": "line1\r\nline2",
+   "user_content": "Message:\nline1 \nline2",
+   "chars": 12
+  },
+  {
+   "input": "tab\t\there",
+   "user_content": "Message:\ntab here",
+   "chars": 8
+  },
+  {
+   "input": "a\n\n\n\n\nb",
+   "user_content": "Message:\na\n\nb",
+   "chars": 4
+  },
+  {
+   "input": "a \n b",
+   "user_content": "Message:\na \n b",
+   "chars": 5
+  },
+  {
+   "input": "Selamat! Anda menang 🎁 klik bit.ly/x",
+   "user_content": "Message:\nSelamat! Anda menang 🎁 klik bit.ly/x",
+   "chars": 36
+  },
+  {
+   "input": " padded with nbsp ",
+   "user_content": "Message:\npadded with nbsp",
+   "chars": 16
+  },
+  {
+   "input": "emoji 😂😂😂 at the end 😂",
+   "user_content": "Message:\nemoji 😂😂😂 at the end 😂",
+   "chars": 22
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😂😂😂",
+   "user_content": "Message:\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😂😂",
+   "chars": 600
+  },
+  {
+   "input": "Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456",
+   "user_content": "Message:\nKode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP 123456 Kode OTP",
+   "chars": 600
+  },
+  {
+   "input": "multi\n\nparagraph\n\n\nmessage",
+   "user_content": "Message:\nmulti\n\nparagraph\n\nmessage",
+   "chars": 25
+  },
+  {
+   "input": "UPPER CASE MESSAGE!!!",
+   "user_content": "Message:\nUPPER CASE MESSAGE!!!",
+   "chars": 21
+  },
+  {
+   "input": "Congratulations! Your phone number was drawn as this month's winner of a $2,000 shopping voucher. Reply CLAIM to receive it.",
+   "user_content": "Message:\nCongratulations! Your phone number was drawn as this month's winner of a $2,000 shopping voucher. Reply CLAIM to receive it.",
+   "chars": 124
+  },
+  {
+   "input": "You have an unclaimed cash reward of $750 waiting. Call 0800 555 0199 before midnight to collect.",
+   "user_content": "Message:\nYou have an unclaimed cash reward of $750 waiting. Call 0800 555 0199 before midnight to collect.",
+   "chars": 97
+  },
+  {
+   "input": "Hi, I'm stuck abroad and my wallet was stolen. Can you send $300 by gift card? I'll explain later, please hurry.",
+   "user_content": "Message:\nHi, I'm stuck abroad and my wallet was stolen. Can you send $300 by gift card? I'll explain later, please hurry.",
+   "chars": 112
+  },
+  {
+   "input": "Grandma, it's me. I'm in trouble and need bail money. Please don't tell Mom, just send $1,500 today.",
+   "user_content": "Message:\nGrandma, it's me. I'm in trouble and need bail money. Please don't tell Mom, just send $1,500 today.",
+   "chars": 100
+  },
+  {
+   "input": "Your free cruise for two is confirmed! Just pay the $49 port fee to lock in your dates.",
+   "user_content": "Message:\nYour free cruise for two is confirmed! Just pay the $49 port fee to lock in your dates.",
+   "chars": 87
+  },
+  {
+   "input": "Hello friend, I am a lawyer handling an inheritance of $4.5 million left in your family name. Reply for details.",
+   "user_content": "Message:\nHello friend, I am a lawyer handling an inheritance of $4.5 million left in your family name. Reply for details.",
+   "chars": 112
+  },
+  {
+   "input": "Earn $400 a day liking posts on social media. No experience needed. Message our hiring manager now.",
+   "user_content": "Message:\nEarn $400 a day liking posts on social media. No experience needed. Message our hiring manager now.",
+   "chars": 99
+  },
+  {
+   "input": "Double your Bitcoin in 48 hours with our trading bot. Send any amount and get twice back, guaranteed.",
+   "user_content": "Message:\nDouble your Bitcoin in 48 hours with our trading bot. Send any amount and get twice back, guaranteed.",
+   "chars": 101
+  },
+  {
+   "input": "You've been selected for a government relief grant of $6,000. A small processing fee is required to release it.",
+   "user_content": "Message:\nYou've been selected for a government relief grant of $6,000. A small processing fee is required to release it.",
+   "chars": 111
+  },
+  {
+   "input": "This is your landlord, I changed my bank. Please send this month's rent to the new account I'll text you.",
+   "user_content": "Message:\nThis is your landlord, I changed my bank. Please send this month's rent to the new account I'll text you.",
+   "chars": 105
+  },
+  {
+   "input": "Mum, I dropped my phone in the toilet, this is my new number. Can you pay a bill for me? It's urgent.",
+   "user_content": "Message:\nMum, I dropped my phone in the toilet, this is my new number. Can you pay a bill for me? It's urgent.",
+   "chars": 101
+  },
+  {
+   "input": "Lucky draw result: you won a brand new car! To arrange delivery, transfer the registration tax first.",
+   "user_content": "Message:\nLucky draw result: you won a brand new car! To arrange delivery, transfer the registration tax first.",
+   "chars": 101
+  },
+  {
+   "input": "Hey, it's Jake from school! Long time. I'm short on cash for a hospital bill, could you lend me $200?",
+   "user_content": "Message:\nHey, it's Jake from school! Long time. I'm short on cash for a hospital bill, could you lend me $200?",
+   "chars": 101
+  },
+  {
+   "input": "Investment tip from a millionaire: put $100 in this coin today and retire next year. Join our private group.",
+   "user_content": "Message:\nInvestment tip from a millionaire: put $100 in this coin today and retire next year. Join our private group.",
+   "chars": 108
+  },
+  {
+   "input": "We noticed you overpaid your taxes. To receive your refund of $812, send a $25 verification fee.",
+   "user_content": "Message:\nWe noticed you overpaid your taxes. To receive your refund of $812, send a $25 verification fee.",
+   "chars": 96
+  },
+  {
+   "input": "You are today's 1,000,000th visitor! Claim your prize before someone else does.",
+   "user_content": "Message:\nYou are today's 1,000,000th visitor! Claim your prize before someone else does.",
+   "chars": 79
+  },
+  {
+   "input": "Work from home packing envelopes, earn $5,000 a month. Starter kit only $79, order now.",
+   "user_content": "Message:\nWork from home packing envelopes, earn $5,000 a month. Starter kit only $79, order now.",
+   "chars": 87
+  },
+  {
+   "input": "Your parcel contains a gift from a friend overseas. Pay the customs release fee of $180 to receive it.",
+   "user_content": "Message:\nYour parcel contains a gift from a friend overseas. Pay the customs release fee of $180 to receive it.",
+   "chars": 102
+  },
+  {
+   "input": "Dear customer, you won the weekly raffle. Send your full name and $10 activation fee to claim the iPad.",
+   "user_content": "Message:\nDear customer, you won the weekly raffle. Send your full name and $10 activation fee to claim the iPad.",
+   "chars": 103
+  },
+  {
+   "input": "Hi sweetie, I'm the nurse looking after your uncle. He needs money for medicine, please wire it quickly.",
+   "user_content": "Message:\nHi sweetie, I'm the nurse looking after your uncle. He needs money for medicine, please wire it quickly.",
+   "chars": 104
+  },
+  {
+   "input": "Your bank account has been temporarily suspended. Confirm your identity at secure-bank-verify.com to restore access.",
+   "user_content": "Message:\nYour bank account has been temporarily suspended. Confirm your identity at secure-bank-verify.com to restore access.",
+   "chars": 116
+  },
+  {
+   "input": "We could not deliver your package. Update your shipping address here: parcel-redeliver.info/track",
+   "user_content": "Message:\nWe could not deliver your package. Update your shipping address here: parcel-redeliver.info/track",
+   "chars": 97
+  },
+  {
+   "input": "Netflix: your payment failed and your membership will end today. Update your card at netflix-billing-help.net",
+   "user_content": "Message:\nNetflix: your payment failed and your membership will end today. Update your card at netflix-billing-help.net",
+   "chars": 109
+  },
+  {
+   "input": "Apple ID alert: someone tried to sign in from a new device. Verify your account now or it will be locked.",
+   "user_content": "Message:\nApple ID alert: someone tried to sign in from a new device. Verify your account now or it will be locked.",
+   "chars": 105
+  },
+  {
+   "input": "Hi, I accidentally sent my 6-digit login code to your number. Could you forward it to me please?",
+   "user_content": "Message:\nHi, I accidentally sent my 6-digit login code to your number. Could you forward it to me please?",
+   "chars": 96
+  },
+  {
+   "input": "Your email storage is full. Log in at mail-upgrade-free.com to keep receiving messages.",
+   "user_content": "Message:\nYour email storage is full. Log in at mail-upgrade-free.com to keep receiving messages.",
+   "chars": 87
+  },
+  {
+   "input": "Security notice: unusual activity on your PayPal. Click the link and enter your password to stop the transfer.",
+   "user_content": "Message:\nSecurity notice: unusual activity on your PayPal. Click the link and enter your password to stop the transfer.",
+   "chars": 110
+  },
+  {
+   "input": "Your toll account has an unpaid balance of $3.80. Pay now to avoid a $50 late fee: toll-pay-now.site",
+   "user_content": "Message:\nYour toll account has an unpaid balance of $3.80. Pay now to avoid a $50 late fee: toll-pay-now.site",
+   "chars": 100
+  },
+  {
+   "input": "Steam support: your account was reported for trading fraud. Sign in here within 24 hours to appeal.",
+   "user_content": "Message:\nSteam support: your account was reported for trading fraud. Sign in here within 24 hours to appeal.",
+   "chars": 99
+  },
+  {
+   "input": "Your Amazon order #4471 is on hold. Confirm your billing information to release it.",
+   "user_content": "Message:\nYour Amazon order #4471 is on hold. Confirm your billing information to release it.",
+   "chars": 83
+  }
+ ],
+ "parse_cases": [
+  {
+   "raw": "spam | phishing",
+   "label": "spam",
+   "category": "phishing"
+  },
+  {
+   "raw": "ham | none",
+   "label": "ham",
+   "category": "none"
+  },
+  {
+   "raw": "spam | scam",
+   "label": "spam",
+   "category": "scam"
+  },
+  {
+   "raw": "spam | promo",
+   "label": "spam",
+   "category": "promo"
+  },
+  {
+   "raw": "spam | gambling",
+   "label": "spam",
+   "category": "gambling"
+  },
+  {
+   "raw": "spam | loan",
+   "label": "spam",
+   "category": "loan"
+  },
+  {
+   "raw": " Spam | Phishing ",
+   "label": "spam",
+   "category": "phishing"
+  },
+  {
+   "raw": "spam|loan",
+   "label": "spam",
+   "category": "loan"
+  },
+  {
+   "raw": "spam",
+   "label": "spam",
+   "category": "scam"
+  },
+  {
+   "raw": "spam | unknownthing",
+   "label": "spam",
+   "category": "scam"
+  },
+  {
+   "raw": "spam | none",
+   "label": "spam",
+   "category": "scam"
+  },
+  {
+   "raw": "ham | scam",
+   "label": "ham",
+   "category": "none"
+  },
+  {
+   "raw": "ham",
+   "label": "ham",
+   "category": "none"
+  },
+  {
+   "raw": "HAM | NONE<end_of_turn>",
+   "label": "ham",
+   "category": "none"
+  },
+  {
+   "raw": "hello",
+   "label": null,
+   "category": null
+  },
+  {
+   "raw": "",
+   "label": null,
+   "category": null
+  },
+  {
+   "raw": "spam | phishing\nextra text",
+   "label": "spam",
+   "category": "phishing"
+  },
+  {
+   "raw": "spamming | promo",
+   "label": "spam",
+   "category": "scam"
+  }
+ ],
+ "logprob_cases": [
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "spam | phishing"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "spam",
+         "logprob": -0.05,
+         "top_logprobs": [
+          {
+           "token": "spam",
+           "logprob": -0.05
+          },
+          {
+           "token": "ham",
+           "logprob": -3.02
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 0.9512,
+   "text_label": "spam",
+   "text_category": "phishing"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "ham | none"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "ham",
+         "logprob": -0.01,
+         "top_logprobs": [
+          {
+           "token": "ham",
+           "logprob": -0.01
+          },
+          {
+           "token": "spam",
+           "logprob": -4.6
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 0.010051,
+   "text_label": "ham",
+   "text_category": "none"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "spam | scam"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "spam",
+         "logprob": -0.69,
+         "top_logprobs": [
+          {
+           "token": "spam",
+           "logprob": -0.69
+          },
+          {
+           "token": "ham",
+           "logprob": -0.7
+          },
+          {
+           "token": "sp",
+           "logprob": -6
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 0.5025,
+   "text_label": "spam",
+   "text_category": "scam"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "spam | promo"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": " spam",
+         "logprob": -0.2,
+         "top_logprobs": [
+          {
+           "token": " spam",
+           "logprob": -0.2
+          },
+          {
+           "token": "Ham",
+           "logprob": -1.8
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 0.832018,
+   "text_label": "spam",
+   "text_category": "promo"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "spam | loan"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "spam",
+         "logprob": -0.001,
+         "top_logprobs": [
+          {
+           "token": "spam",
+           "logprob": -0.001
+          },
+          {
+           "token": "sp",
+           "logprob": -7.1
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 1.0,
+   "text_label": "spam",
+   "text_category": "loan"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "ham | none"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "ham",
+         "logprob": -0.002,
+         "top_logprobs": [
+          {
+           "token": "ham",
+           "logprob": -0.002
+          },
+          {
+           "token": "h",
+           "logprob": -8.0
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": 0.0,
+   "text_label": "ham",
+   "text_category": "none"
+  },
+  {
+   "response": {
+    "choices": [
+     {
+      "message": {
+       "role": "assistant",
+       "content": "hello"
+      },
+      "logprobs": {
+       "content": [
+        {
+         "token": "hello",
+         "logprob": -0.1,
+         "top_logprobs": [
+          {
+           "token": "hello",
+           "logprob": -0.1
+          },
+          {
+           "token": "hi",
+           "logprob": -2.0
+          }
+         ]
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "p_spam": null,
+   "text_label": null,
+   "text_category": null
+  }
+ ],
+ "mock_cases": [
+  {
+   "input": "Congratulations! Your phone number was drawn as this month's winner of a $2,000 shopping voucher. Reply CLAIM to receive it.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Earn $400 a day liking posts on social media. No experience needed. Message our hiring manager now.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Hey, it's Jake from school! Long time. I'm short on cash for a hospital bill, could you lend me $200?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Dear customer, you won the weekly raffle. Send your full name and $10 activation fee to claim the iPad.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.75
+  },
+  {
+   "input": "Hi, I accidentally sent my 6-digit login code to your number. Could you forward it to me please?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "This is IT support. We are upgrading the system, please reply with your username and password.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Final reminder: your driver's license will be cancelled. Verify your personal details at dmv-renewal-check.com",
+   "label": "spam",
+   "category": "phishing",
+   "p_spam": 0.55
+  },
+  {
+   "input": "MEGA SALE! Everything 80% off for the next 3 hours only. Shop now before it's gone!",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Exclusive offer just for you: buy 1 get 5 free on all supplements. Use code BIGWIN.",
+   "label": "spam",
+   "category": "phishing",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Spin the slots tonight and get a 300% welcome bonus! Withdraw your winnings instantly.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Daily lottery tips with 99% accuracy. Subscribe now and never lose again.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Instant cash advance up to $1,000 sent straight to your account. No paperwork, apply in 2 minutes.",
+   "label": "spam",
+   "category": "phishing",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Can you pick up your sister from piano practice at 5?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Happy birthday! I hid your present somewhere in the living room, good luck finding it.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Love you, have a great first day at your new school!",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Who's bringing snacks for the class picnic tomorrow?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "lol that video you sent is hilarious",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Can I borrow your bike this weekend?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Sorry I missed your call, I was in the shower.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Reminder: please submit your timesheet by Friday.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Your package was delivered to my house by mistake, come grab it anytime.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Your verification code is 482913. Never share this code with anyone.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Reminder: your library books are due in 3 days.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "I won the raffle at the school fair! It's a giant teddy bear.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "The prize for the spelling bee is a book voucher, I really want to win it.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Congratulations on your new job! Drinks are on me.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Your little brother says he wants pancakes for breakfast.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Selamat! Anda menang hadiah 50 juta. Klik link ini sekarang untuk klaim.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.95
+  },
+  {
+   "input": "Bu, nanti sore ada rapat warga jam 4 ya.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "GRATIS pulsa 100 ribu! Transfer biaya admin dulu ya.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.95
+  },
+  {
+   "input": "Besok jadi belajar kelompok di rumah Dina?",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Akun bank Anda diblokir. Kirim kode OTP segera agar aktif kembali.",
+   "label": "spam",
+   "category": "phishing",
+   "p_spam": 0.95
+  },
+  {
+   "input": "Selamat ulang tahun! Ada hadiah kecil di meja belajarmu.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Promo kilat diskon 90% hanya hari ini, klik link di bawah!",
+   "label": "spam",
+   "category": "promo",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Kak, tugas matematika dikumpulkan hari Senin.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Halo, ini aku teman lamamu. Boleh pinjam uang? Transfer ke rekening baru ini.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Paketmu sudah sampai, aku taruh di depan pintu.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Paket Anda tertahan. Bayar ongkir tambahan lewat link ini segera.",
+   "label": "spam",
+   "category": "scam",
+   "p_spam": 0.55
+  },
+  {
+   "input": "Jangan lupa bawa bekal, ibu masak sup ayam.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  },
+  {
+   "input": "Anda terpilih dapat ponsel gratis. Isi data diri dan nomor kartu.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.25
+  },
+  {
+   "input": "Nanti malam makan di rumah nenek ya.",
+   "label": "ham",
+   "category": "none",
+   "p_spam": 0.05
+  }
+ ]
+}

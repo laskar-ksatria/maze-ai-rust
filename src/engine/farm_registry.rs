@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, Semaphore, watch};
 use uuid::Uuid;
 
-use super::events::{EventLog, GameEvent};
+pub use super::events::CatchUp;
+use super::events::{EventLog, Feed};
 use crate::config::{FarmConfig, FarmMode};
 use crate::error::ApiError;
 use crate::farm::prompt::{FarmSpec, TOP_NEEDS};
@@ -366,10 +367,14 @@ fn fresh_farm() -> Farm {
     Farm::new(StdRng::from_entropy())
 }
 
-pub enum CatchUp {
-    Events(Vec<Arc<GameEvent>>),
-    /// The farm now, and the number of the last event it reflects.
-    Snapshot(Value, u64),
+impl Feed for FarmHandle {
+    fn catch_up(&self, seq: Option<u64>) -> (CatchUp, bool) {
+        FarmHandle::catch_up(self, seq)
+    }
+
+    fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        FarmHandle::notified(self)
+    }
 }
 
 /// Counts a stream viewer while alive.

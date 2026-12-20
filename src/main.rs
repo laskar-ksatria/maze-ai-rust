@@ -4,10 +4,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pixel_maze_backend::config::{Config, FarmConfig, LlmMode};
+use pixel_maze_backend::config::{Config, FarmConfig, LlmMode, PostConfig};
 use pixel_maze_backend::engine::FarmModule;
 use pixel_maze_backend::farm::prompt::FarmSpec;
-use pixel_maze_backend::llm::{ChatModel, HttpLlm, LlmClient, MockLlm};
+use pixel_maze_backend::llm::{ChatModel, HttpLlm, LabelModel, LlmClient, MockLlm};
+use pixel_maze_backend::post::prompt::PostSpec;
+use pixel_maze_backend::post::text::Blocklist;
+use pixel_maze_backend::post::{Post, random};
 use pixel_maze_backend::state::{self, App, Prompts};
 use pixel_maze_backend::store::Store;
 use pixel_maze_backend::{http, store};
@@ -38,6 +41,13 @@ async fn main() -> ExitCode {
         Ok(f) => f,
         Err(e) => {
             eprintln!("Farm error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let post = match post_module(&config.post) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("Post error: {e}");
             return ExitCode::FAILURE;
         }
     };
@@ -78,10 +88,12 @@ async fn main() -> ExitCode {
         guard = ?config.maze_guard,
         farm = if config.farm.enabled { config.farm.mode.as_str() } else { "off" },
         farm_llm_mode = config.farm.llm_mode.as_str(),
+        post = if config.post.enabled { "on" } else { "off" },
+        post_llm_mode = config.post.llm_mode.as_str(),
         "maze-api listening"
     );
 
-    let app = App::new(config, prompts, llm, store, farm);
+    let app = App::new(config, prompts, llm, store, farm, post);
     state::spawn_background(&app);
 
     let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -125,6 +137,26 @@ fn farm_module(config: &FarmConfig) -> Result<Option<FarmModule>, String> {
         LlmMode::Mock => None,
     };
     Ok(Some(FarmModule::new(config, spec, llm)))
+}
+
+/// `None` when the post is switched off.
+fn post_module(config: &PostConfig) -> Result<Option<Arc<Post>>, String> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    let spec = PostSpec::load(&config.spec_path)?;
+    let messages = random::load(&config.random_path)?;
+    let blocklist = match &config.blocklist_path {
+        Some(path) => Blocklist::load(path)?,
+        None => Blocklist::default(),
+    };
+    let llm: Option<Arc<dyn LabelModel>> = match config.llm_mode {
+        LlmMode::Http => {
+            Some(Arc::new(HttpLlm::new(&config.llm_base_url, config.llm_timeout, config.llm_api_key.as_deref())?))
+        }
+        LlmMode::Mock => None,
+    };
+    Ok(Some(Post::new(config.clone(), spec, messages, blocklist, llm)))
 }
 
 /// JSON logs in production; readable logs in a terminal.

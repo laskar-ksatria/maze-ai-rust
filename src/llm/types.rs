@@ -17,6 +17,19 @@ pub struct ChatRequest {
     pub stream: bool,
 }
 
+/// Asks for one short line and the odds of its first token (the post).
+/// `Debug` is left out: the messages of visitors must not reach the log.
+#[derive(Clone, Serialize)]
+pub struct LabelRequest {
+    pub model: String,
+    pub messages: Vec<ChatMessage>,
+    pub temperature: f64,
+    pub max_tokens: u32,
+    pub logprobs: bool,
+    pub top_logprobs: u32,
+    pub stream: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ChatMessage {
     pub role: String,

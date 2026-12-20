@@ -10,6 +10,7 @@ use std::time::Duration;
 use axum::http::HeaderValue;
 
 use crate::maze::{Difficulty, Level};
+use crate::post::queue::QueueLimits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LlmMode {
@@ -136,6 +137,143 @@ impl FarmConfig {
     }
 }
 
+/// The message filter (`POST_*`).
+#[derive(Clone, Debug)]
+pub struct PostConfig {
+    pub enabled: bool,
+    pub llm_mode: LlmMode,
+    pub llm_base_url: String,
+    pub llm_model: String,
+    pub llm_api_key: Option<String>,
+    /// HTTP limit of one call.
+    pub llm_timeout: Duration,
+    /// After this long the word rules decide instead.
+    pub decision_deadline: Duration,
+    pub llm_temperature: f64,
+    pub spec_path: PathBuf,
+    /// Instead of the threshold in the spec.
+    pub threshold: Option<f64>,
+    pub random_path: PathBuf,
+    /// How long a message stays on the belt: base + words x per word, within
+    /// min and max.
+    pub item_base: Duration,
+    pub item_per_word: Duration,
+    pub item_min: Duration,
+    pub item_max: Duration,
+    /// The next message is classified this long before its turn.
+    pub prefetch: Duration,
+    /// Without viewers for this long the belt pauses.
+    pub idle_pause: Duration,
+    /// Unicode characters a visitor may send.
+    pub max_chars: usize,
+    pub queue: QueueLimits,
+    /// Messages in the snapshot that already had their turn.
+    pub history: usize,
+    /// Events kept for reconnects.
+    pub sse_replay: usize,
+    pub blocklist_path: Option<PathBuf>,
+    /// `X-Admin-Key`. `None` = the admin endpoints are off.
+    pub admin_key: Option<String>,
+}
+
+impl PostConfig {
+    fn from_env() -> Result<PostConfig, String> {
+        let at_least = |min: u64, key: &str, default: &str| match parse::<u64>(key, default)? {
+            n if n < min => Err(format!("{key} must be at least {min}")),
+            n => Ok(n),
+        };
+        let millis = |key: &str, default: &str| parse(key, default).map(Duration::from_millis);
+        let seconds = |key: &str, default: &str| parse(key, default).map(Duration::from_secs);
+        let path = |key: &str| Some(opt(key, "")).filter(|p| !p.is_empty()).map(PathBuf::from);
+        let threshold = match opt("POST_THRESHOLD", "").as_str() {
+            "" => None,
+            v => match v.parse::<f64>() {
+                Ok(t) if (0.0..=1.0).contains(&t) => Some(t),
+                _ => return Err(format!("POST_THRESHOLD must be between 0 and 1, got {v:?}")),
+            },
+        };
+        let item_min = Duration::from_millis(at_least(1_000, "POST_ITEM_MIN_MS", "5000")?);
+        let item_max = millis("POST_ITEM_MAX_MS", "12000")?;
+        if item_max < item_min {
+            return Err("POST_ITEM_MAX_MS must not be less than POST_ITEM_MIN_MS".into());
+        }
+        Ok(PostConfig {
+            enabled: parse_bool("POST_ENABLED", true)?,
+            llm_mode: llm_mode("POST_LLM_MODE")?,
+            llm_base_url: opt("POST_LLM_BASE_URL", "http://127.0.0.1:4012/v1").trim_end_matches('/').to_string(),
+            llm_model: opt("POST_LLM_MODEL", "spam-gemma3-270m"),
+            llm_api_key: Some(opt("POST_LLM_API_KEY", "")).filter(|k| !k.is_empty()),
+            llm_timeout: millis("POST_LLM_TIMEOUT_MS", "6000")?,
+            decision_deadline: millis("POST_DECISION_DEADLINE_MS", "4000")?,
+            llm_temperature: parse("POST_LLM_TEMPERATURE", "0")?,
+            spec_path: PathBuf::from(opt("POST_SPEC_PATH", "./prompts/post/spec.json")),
+            threshold,
+            random_path: PathBuf::from(opt("POST_RANDOM_PATH", "./data/post/random_messages_en.json")),
+            item_base: millis("POST_ITEM_BASE_MS", "4000")?,
+            item_per_word: millis("POST_ITEM_PER_WORD_MS", "230")?,
+            item_min,
+            item_max,
+            prefetch: millis("POST_PREFETCH_MS", "2000")?,
+            idle_pause: seconds("POST_IDLE_PAUSE_SEC", "60")?,
+            max_chars: at_least(1, "POST_MAX_CHARS", "280")? as usize,
+            queue: QueueLimits {
+                max: at_least(1, "POST_QUEUE_MAX", "50")? as usize,
+                ttl: Duration::from_secs(at_least(1, "POST_QUEUE_TTL_SEC", "600")?),
+                max_pending_per_session: at_least(1, "POST_MAX_PENDING_PER_SESSION", "2")? as usize,
+                cooldown: seconds("POST_USER_COOLDOWN_SEC", "10")?,
+                ip_per_minute: at_least(1, "POST_IP_RATE_PER_MIN", "6")? as usize,
+            },
+            history: parse("POST_HISTORY", "20")?,
+            // Live viewers read from this buffer too, and one message brings
+            // three events at once.
+            sse_replay: at_least(10, "POST_SSE_REPLAY", "100")? as usize,
+            blocklist_path: path("POST_BLOCKLIST_PATH"),
+            admin_key: Some(opt("ADMIN_KEY", "")).filter(|k| !k.is_empty()),
+        })
+    }
+
+    /// Defaults for tests: off, word rules only.
+    pub fn for_tests() -> PostConfig {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        PostConfig {
+            enabled: false,
+            llm_mode: LlmMode::Mock,
+            llm_base_url: "http://127.0.0.1:4012/v1".into(),
+            llm_model: "spam-gemma3-270m".into(),
+            llm_api_key: None,
+            llm_timeout: Duration::from_secs(6),
+            decision_deadline: Duration::from_secs(4),
+            llm_temperature: 0.0,
+            spec_path: root.join("prompts/post/spec.json"),
+            threshold: None,
+            random_path: root.join("data/post/random_messages_en.json"),
+            item_base: Duration::from_millis(4_000),
+            item_per_word: Duration::from_millis(230),
+            item_min: Duration::from_millis(5_000),
+            item_max: Duration::from_millis(12_000),
+            prefetch: Duration::from_millis(2_000),
+            idle_pause: Duration::from_secs(60),
+            max_chars: 280,
+            queue: QueueLimits {
+                max: 50,
+                ttl: Duration::from_secs(600),
+                max_pending_per_session: 2,
+                cooldown: Duration::from_secs(10),
+                ip_per_minute: 6,
+            },
+            history: 20,
+            sse_replay: 100,
+            blocklist_path: None,
+            admin_key: None,
+        }
+    }
+
+    pub fn display_time(&self, words: usize) -> Duration {
+        let words = u32::try_from(words).unwrap_or(u32::MAX);
+        self.item_base.saturating_add(self.item_per_word.saturating_mul(words)).clamp(self.item_min, self.item_max)
+    }
+}
+
 /// One tick is 40 ms of farm time (`farm::world::TICK_MS`).
 const FARM_TICK: Duration = Duration::from_millis(40);
 const FARM_IDLE: Duration = Duration::from_secs(30);
@@ -182,6 +320,7 @@ pub struct Config {
     /// Offset from UTC used to cut days in the visit statistics (WIB = 7).
     pub visit_utc_offset_hours: i32,
     pub farm: FarmConfig,
+    pub post: PostConfig,
 }
 
 impl Config {
@@ -250,6 +389,7 @@ impl Config {
             ip_hash_salt: opt("IP_HASH_SALT", ""),
             visit_utc_offset_hours,
             farm: FarmConfig::from_env()?,
+            post: PostConfig::from_env()?,
         })
     }
 
@@ -286,6 +426,7 @@ impl Config {
             ip_hash_salt: "test".into(),
             visit_utc_offset_hours: 7,
             farm: FarmConfig::for_tests(),
+            post: PostConfig::for_tests(),
         }
     }
 }
@@ -348,7 +489,7 @@ fn parse_bool(key: &str, default: bool) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_origins;
+    use super::{PostConfig, parse_origins};
 
     #[test]
     fn several_origins() {
@@ -356,6 +497,13 @@ mod tests {
             .unwrap();
         let o: Vec<&str> = o.iter().map(|v| v.to_str().unwrap()).collect();
         assert_eq!(o, ["http://localhost:3111", "http://127.0.0.1:3111", "https://maze-ai-web-dun.vercel.app"]);
+    }
+
+    #[test]
+    fn display_time_of_messages() {
+        let ms = |words| PostConfig::for_tests().display_time(words).as_millis();
+        assert_eq!([ms(1), ms(4), ms(5), ms(10), ms(15)], [5_000, 5_000, 5_150, 6_300, 7_450]);
+        assert_eq!([ms(34), ms(35), ms(usize::MAX)], [11_820, 12_000, 12_000]);
     }
 
     #[test]

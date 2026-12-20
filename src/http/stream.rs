@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use super::games::parse_game_id;
 use super::query_param;
-use crate::engine::events::GameEvent;
+use crate::engine::events::{CatchUp, Feed, GameEvent};
 use crate::engine::registry::{GameHandle, WatchGuard, snapshot_from_doc};
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -111,6 +111,52 @@ fn live(handle: Arc<GameHandle>, last_id: Option<u64>) -> impl Stream<Item = Sse
         }
     });
     first.chain(rest)
+}
+
+struct Following<F, V> {
+    feed: Arc<F>,
+    seen: Option<u64>,
+    pending: VecDeque<Event>,
+    _viewer: V,
+}
+
+/// Follows a feed until it closes (the farm, the post). Every event has an id,
+/// also a `snapshot`, and every `snapshot` replaces everything the viewer
+/// knows. `viewer` is kept as long as the stream is open.
+pub(super) fn follow<F: Feed, V: Send + 'static>(
+    feed: Arc<F>,
+    viewer: V,
+    seen: Option<u64>,
+) -> impl Stream<Item = SseItem> + Send {
+    let state = Following { feed, seen, pending: VecDeque::new(), _viewer: viewer };
+    stream::unfold(state, |mut v| async move {
+        loop {
+            if let Some(event) = v.pending.pop_front() {
+                return Some((Ok(event), v));
+            }
+            let feed = v.feed.clone();
+            let notified = feed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let (news, over) = feed.catch_up(v.seen);
+            match news {
+                CatchUp::Snapshot(snapshot, seq) => {
+                    v.seen = Some(seq);
+                    v.pending.push_back(snapshot_event(&snapshot).id(seq.to_string()));
+                }
+                CatchUp::Events(events) => {
+                    if let Some(last) = events.last() {
+                        v.seen = Some(last.seq);
+                        v.pending.extend(events.iter().map(|e| to_sse(e)));
+                    } else if over {
+                        return None;
+                    } else {
+                        notified.await;
+                    }
+                }
+            }
+        }
+    })
 }
 
 /// A game that already left memory, served from Mongo.
